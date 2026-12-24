@@ -19,6 +19,7 @@ export function wanted(name: string): boolean {
     return match (name) {
         "action" | "label" | "issue" | "name" | "state" | "labels" => true,
         "number" | "html_url" | "title" | "body" => true,
+        "url" | "kind" | "summary" | "severity" | "expected" | "actual" | "steps" => true,
         _ => false,
     };
 }

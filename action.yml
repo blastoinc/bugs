@@ -1,0 +1,74 @@
+name: Blasto issue runner
+description: Process an approved issue or local report with the open-source Blasto runner
+inputs:
+  agent-cmd:
+    description: Trusted shell command to run the agent, required for eligible live runs
+    required: false
+  verify-cmd:
+    description: Trusted shell command to verify changes
+    required: false
+  open-pr:
+    description: Commit, push and open a pull request if changes are present
+    default: "false"
+  force:
+    description: Override eligibility checks
+    default: "false"
+  dry-run:
+    description: Preview without running commands or changing the repository
+    default: "false"
+  event-path:
+    description: Path to issue or report JSON
+    default: ${{ github.event_path }}
+  working-directory:
+    description: Target repository directory
+    default: "."
+  install-blasto:
+    description: Install the Blasto compiler on Linux x64
+    default: "true"
+  blasto-version:
+    description: Blasto release version
+    default: "0.7.0"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - if: inputs.install-blasto == 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.blasto-version }}
+      run: |
+        set -euo pipefail
+        [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        [[ "$RUNNER_OS-$RUNNER_ARCH" == Linux-X64 ]]
+        cd "$(mktemp -d "$RUNNER_TEMP/blasto.XXXXXXXX")"
+        release="https://github.com/blastoinc/blasto/releases/download/v$VERSION"
+        archive="blasto-$VERSION-linux-x64.tar.gz"
+        curl -fsSL --retry 3 --remote-name-all "$release/$archive" "$release/SHA256SUMS"
+        awk -v file="$archive" '$2 == file { print $1 "  " file }' SHA256SUMS > archive.sha256
+        sha256sum --check --strict archive.sha256
+        tar -xzf "$archive" blasto
+        echo "$PWD" >> "$GITHUB_PATH"
+    - shell: bash
+      env:
+        ACTION_DIR: ${{ github.action_path }}
+        REPORT: ${{ inputs.event-path }}
+        TARGET: ${{ inputs.working-directory }}
+        BLASTO_AGENT_CMD: ${{ inputs.agent-cmd }}
+        BLASTO_VERIFY_CMD: ${{ inputs.verify-cmd }}
+        OPEN_PR: ${{ inputs.open-pr }}
+        FORCE: ${{ inputs.force }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        GH_TOKEN: ${{ env.GH_TOKEN || github.token }}
+        GIT_AUTHOR_NAME: github-actions[bot]
+        GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        GIT_COMMITTER_NAME: github-actions[bot]
+        GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      run: |
+        set -euo pipefail
+        args=(--input "$REPORT" --workdir "$TARGET")
+        if [[ "$OPEN_PR" == true ]]; then args+=(--open-pr); fi
+        if [[ "$FORCE" == true ]]; then args+=(--force); fi
+        if [[ "$DRY_RUN" == true ]]; then args+=(--dry-run); fi
+        node "$ACTION_DIR/scripts/oss_runner.mjs" "${args[@]}"

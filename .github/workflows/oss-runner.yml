@@ -1,0 +1,51 @@
+name: Standalone issue runner
+on:
+  workflow_call:
+    inputs:
+      agent-cmd:
+        type: string
+      verify-cmd:
+        type: string
+      open-pr:
+        type: boolean
+        default: false
+      force:
+        type: boolean
+        default: false
+      dry-run:
+        type: boolean
+        default: false
+      event-path:
+        type: string
+      working-directory:
+        type: string
+        default: "."
+      install-blasto:
+        type: boolean
+        default: true
+      blasto-version:
+        type: string
+        default: "0.7.0"
+    secrets:
+      agent-token:
+        required: false
+jobs:
+  runner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: blastoinc/bugs@main
+        env:
+          AGENT_TOKEN: ${{ secrets.agent-token }}
+        with:
+          agent-cmd: ${{ inputs.agent-cmd }}
+          verify-cmd: ${{ inputs.verify-cmd }}
+          open-pr: ${{ inputs.open-pr }}
+          force: ${{ inputs.force }}
+          dry-run: ${{ inputs.dry-run }}
+          event-path: ${{ inputs.event-path || github.event_path }}
+          working-directory: ${{ inputs.working-directory }}
+          install-blasto: ${{ inputs.install-blasto }}
+          blasto-version: ${{ inputs.blasto-version }}

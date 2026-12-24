@@ -3,9 +3,9 @@
   "kind": "service",
   "service": "bugs",
   "repo": "blastoinc/bugs",
-  "revision": 2,
-  "purpose": "Forward approved public GitHub issues as structured bug reports or feature requests.",
-  "runtime": ["GitHub Actions", "Blasto 0.7.0 (.blasto compiled to WASI)", "Node.js 22 (WASI and HTTP host only)"],
+  "revision": 3,
+  "purpose": "Forward approved public GitHub issues or independently process reports with a standalone coding agent.",
+  "runtime": ["GitHub Actions", "Blasto 0.7.0 (.blasto compiled to WASI)", "Node.js 22 (WASI, file, process and HTTP host only)"],
   "compatibility": {
     "policy": "additive-only",
     "min_client_api_version": "v1",
@@ -19,12 +19,12 @@
     {
       "id": "blasto-logic",
       "severity": "must",
-      "rule": "Routing, form parsing, image extraction and payload building live in blasto/*.blasto and run from generated/blasto/program.wasm. JavaScript only reads configuration, runs the program and sends its request."
+      "rule": "Routing, form parsing, image extraction and payload building live in blasto/*.blasto and run from generated/blasto/program.wasm. Bridge JavaScript only reads configuration, runs the program and sends its request."
     },
     {
       "id": "new-label-only",
       "severity": "must",
-      "rule": "Both the workflow and the Blasto program gate on issues.labeled. Only a newly added confirmed or build-pr label can trigger intake. Adding triage, bug, feature-request or any other label spends no intake tokens, even when an approval label is already present."
+      "rule": "For bridge requests, both the workflow and the Blasto program gate on issues.labeled. Only a newly added confirmed or build-pr label can trigger intake. Adding triage, bug, feature-request or any other label spends no intake tokens, even when an approval label is already present."
     },
     {
       "id": "veto",
@@ -87,6 +87,28 @@
       "rule": "Send application/json with Bearer authorization and X-Blasto-Source set to github-blastoinc-bugs. Use a 15 second timeout. Reject redirects, network failures and non-2xx responses. Keep secrets, issue content and response bodies out of workflow logs."
     }
   ],
+  "standalone_runner": {
+    "entry": "node scripts/oss_runner.mjs",
+    "runtime": "Run generated/blasto/program.wasm with argv[1] runner or runner:force, independently of Core, intake credentials and HTTP delivery. Other routes retain bridge behavior.",
+    "input": "Read JSON from --input or GITHUB_EVENT_PATH, or --issue number via gh issue view with optional --repo owner/repo. Accept nested issue events, standalone gh and REST issues, and local reports.",
+    "fields": ["title", "body", "kind", "summary", "severity", "expected", "actual", "steps", "labels", "number", "url", "html_url", "state"],
+    "eligibility": "Blasto requires valid JSON and a nonblank title. Unless forced, require open state when present and veto wontfix, duplicate, invalid and spam. Match labels and state case-insensitively. Events, REST issues with html_url and numbered or linked issues without local fields require confirmed or build-pr in current labels. Local reports also qualify with an explicit bug or feature-request kind or label.",
+    "classification": "build-pr wins, then explicit local kind, then bug before feature-request. Default to bug.",
+    "decision": {
+      "outcome": ["run", "skip", "error"],
+      "strings": ["message", "kind", "branch", "pr_title", "pr_body", "prompt", "issue_url"],
+      "integer": "issue_number, zero if absent"
+    },
+    "brief": "Blasto supplies the kind, reference, title, local answers, parsed sections, HTTPS attachments, body and scoped testing and secrecy instructions. Generate a safe blasto/ branch and PR title and body in Blasto.",
+    "execution": "Use --workdir or cwd. Run trusted --agent-cmd or BLASTO_AGENT_CMD with stdin or {prompt_file}, then optional --verify-cmd or BLASTO_VERIFY_CMD. Stop on failure. --open-pr requires a clean tree, switches branches before execution and publishes changes via git and gh pr create with separate title and body-file arguments. Never interpolate report text into shell syntax.",
+    "preview": "--dry-run returns the decision and planned steps without agent, verification or writes to git or GitHub. Keep configured commands and credentials out of logs. Suppress report content in Actions logs.",
+    "action": {
+      "uses": "blastoinc/bugs@main",
+      "workflow": ".github/workflows/oss-runner.yml accepts workflow_call only",
+      "inputs": ["agent-cmd", "verify-cmd", "open-pr", "force", "dry-run", "event-path", "working-directory", "install-blasto", "blasto-version"],
+      "defaults": "No commands, publication, force or preview. Use github.event_path and current directory. Install Blasto 0.7.0 by default and verify the release archive against SHA256SUMS."
+    }
+  },
   "provides": [],
   "consumes": [
     {

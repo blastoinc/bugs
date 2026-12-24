@@ -3,6 +3,7 @@
 - Read [spec/bugs.blastospec](spec/bugs.blastospec) before changing intake behavior. Update the contract and tests together with any changes to labels, form headings, routing, or payloads.
 - Keep all intake bridge business logic in the Blasto programming language: `blasto/*.blasto` compiled to `generated/blasto/program.wasm`. This covers routing, form parsing, attachment extraction, and payload building. Never rewrite it in or move it back to Node, JavaScript, or TypeScript.
 - Keep `scripts/intake_bridge.mjs` a thin host. It may only read configuration, run the WASI program, and send the HTTP request.
+- Keep `scripts/oss_runner.mjs` a thin I/O host for configuration, files, WASI and process execution. Runner eligibility, classification, briefs, branches and PR text belong in Blasto. Keep this path independent of Core.
 - Put logic tests in `blasto/main.blasto` and host tests in `tests/`. Use fixtures and dummy credentials.
 - Keep both the workflow and Blasto program gates in place.
 - Keep `spec/bugs.blastospec` valid and the `blastospec-coverage` CI green.
