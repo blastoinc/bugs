@@ -1,0 +1,163 @@
+import { from, tidy, upTo } from "./text.blasto";
+
+export interface IssueEvent {
+    readable: boolean;
+    action: string;
+    added: string;
+    state: string;
+    has_labels: boolean;
+    labels: string[];
+    has_details: boolean;
+    number: i64;
+    url: string;
+    title: string;
+    body: string;
+}
+
+/// Name the members of the GitHub event that intake reads. Everything else is ignored.
+export function wanted(name: string): boolean {
+    return match (name) {
+        "action" | "label" | "issue" | "name" | "state" | "labels" => true,
+        "number" | "html_url" | "title" | "body" => true,
+        _ => false,
+    };
+}
+
+/// Copy the raw JSON of each wanted object member or of every list item, keyed by position.
+/// JSON.parse rejects undeclared fields, and GitHub events carry many of them.
+/// An empty key in the result marks text that is not one complete object or list.
+export function members(json: string): Map<string, string> {
+    const found = new Map<string, string>();
+    const text = tidy(json);
+    const list = text.startsWith("[");
+    // Hide escaped quotes without moving any position, so every quote left ends or starts a string.
+    const masked = text.replaceAll("\\\\", "__").replaceAll("\\\"", "__");
+    let rest = masked;
+    let position: u32 = 0;
+    let depth: u32 = 0;
+    let key = "";
+    let count: u32 = 0;
+    let in_value = false;
+    let start: u32 = 0;
+    let complete = false;
+    let broken = !list && !text.startsWith("{");
+
+    while (rest.length > 0 && !broken) {
+        const quote = rest.indexOf("\"") ?? rest.length;
+        // Outside strings JSON is short ASCII punctuation, numbers and literals.
+        for (const code of Bytes.fromString(upTo(rest, quote))) {
+            const opens = code === 123 || code === 91;
+            const closes = code === 125 || code === 93;
+            if (complete || (closes && depth === 0)) {
+                broken = true;
+                break;
+            }
+            if (depth === 1 && in_value && (code === 44 || closes)) {
+                const value = tidy(text.slice(i64(start), i64(position)));
+                if (list && value !== "") {
+                    found.set(count.toString(), value);
+                    count++;
+                } else if (!list && wanted(key)) {
+                    found.set(key, value);
+                }
+                in_value = list;
+                start = position + 1;
+            } else if (depth === 1 && !in_value && code === 58) {
+                in_value = true;
+                start = position + 1;
+            }
+            if (opens) {
+                depth++;
+                if (depth === 1 && list) {
+                    in_value = true;
+                    start = position + 1;
+                }
+            }
+            if (closes) {
+                depth--;
+                complete = depth === 0;
+            }
+            position++;
+        }
+        rest = from(rest, quote);
+        if (rest.length > 0 && !broken) {
+            const inside = from(rest, 1);
+            if (complete) {
+                broken = true;
+            } else if (const end = inside.indexOf("\"")) {
+                if (depth === 1 && !in_value) {
+                    key = text.slice(i64(position + 1), i64(position + 1 + end));
+                }
+                rest = from(inside, end + 1);
+                position += end + 2;
+            } else {
+                broken = true;
+            }
+        }
+    }
+    if (broken || !complete) {
+        found.set("", "broken");
+    }
+    return found;
+}
+
+/// Say whether raw JSON holds one string.
+export function isText(raw: string): boolean {
+    if (const values: string[] = JSON.parse("[" + raw + "]")) {
+        return values.length === 1;
+    } else {
+        return false;
+    }
+}
+
+/// Decode one raw JSON string, or give empty text for anything else.
+export function decodeText(raw: string): string {
+    if (const values: string[] = JSON.parse("[" + raw + "]")) {
+        return values[0] ?? "";
+    } else {
+        return "";
+    }
+}
+
+/// Read the parts of a GitHub issues event that intake needs.
+export function readEvent(json: string): IssueEvent {
+    const event = members(json);
+    const label = members(event.get("label") ?? "{}");
+    const issue = members(event.get("issue") ?? "{}");
+    const raw_labels = issue.get("labels") ?? "";
+    const has_labels = raw_labels.startsWith("[");
+    const labels: string[] = [];
+    if (has_labels) {
+        for (const [position, item] of members(raw_labels)) {
+            if (item.startsWith("{")) {
+                labels.push(decodeText(members(item).get("name") ?? ""));
+            } else {
+                labels.push(decodeText(item));
+            }
+        }
+    }
+
+    const raw_body = issue.get("body") ?? "null";
+    let number: i64 = 0;
+    let has_number = false;
+    if (const numbers: i64[] = JSON.parse("[" + (issue.get("number") ?? "") + "]")) {
+        has_number = numbers.length === 1;
+        number = numbers[0] ?? 0;
+    } else {
+        has_number = false;
+    }
+    return {
+        readable: !event.has(""),
+        action: decodeText(event.get("action") ?? ""),
+        added: decodeText(label.get("name") ?? "").toLowerCase(),
+        state: decodeText(issue.get("state") ?? ""),
+        has_labels: has_labels,
+        labels: labels.map(name => name.toLowerCase()),
+        has_details: has_number && isText(issue.get("html_url") ?? "") && isText(issue.get("title") ?? "")
+            && (raw_body === "null" || isText(raw_body)),
+        number: number,
+        url: decodeText(issue.get("html_url") ?? ""),
+        title: decodeText(issue.get("title") ?? ""),
+        body: decodeText(raw_body),
+    };
+}

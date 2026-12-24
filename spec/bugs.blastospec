@@ -3,9 +3,9 @@
   "kind": "service",
   "service": "bugs",
   "repo": "blastoinc/bugs",
-  "revision": 1,
+  "revision": 2,
   "purpose": "Forward approved public GitHub issues as structured bug reports or feature requests.",
-  "runtime": ["GitHub Actions", "Node.js 22"],
+  "runtime": ["GitHub Actions", "Blasto 0.7.0 (.blasto compiled to WASI)", "Node.js 22 (WASI and HTTP host only)"],
   "compatibility": {
     "policy": "additive-only",
     "min_client_api_version": "v1",
@@ -17,9 +17,14 @@
   },
   "invariants": [
     {
+      "id": "blasto-logic",
+      "severity": "must",
+      "rule": "Routing, form parsing, image extraction and payload building live in blasto/*.blasto and run from generated/blasto/program.wasm. JavaScript only reads configuration, runs the program and sends its request."
+    },
+    {
       "id": "new-label-only",
       "severity": "must",
-      "rule": "Both the workflow and the script gate on issues.labeled. Only a newly added confirmed or build-pr label can trigger intake. Adding triage, bug, feature-request or any other label spends no intake tokens, even when an approval label is already present."
+      "rule": "Both the workflow and the Blasto program gate on issues.labeled. Only a newly added confirmed or build-pr label can trigger intake. Adding triage, bug, feature-request or any other label spends no intake tokens, even when an approval label is already present."
     },
     {
       "id": "veto",
@@ -29,7 +34,7 @@
     {
       "id": "single-route",
       "severity": "must",
-      "rule": "Send at most one request per event. Stop before sending if the workflow and script disagree about the route or automatic build flag."
+      "rule": "Send at most one request per event. Stop before sending if the workflow and the Blasto program disagree about the route or automatic build flag."
     },
     {
       "id": "confirmed-bug",
@@ -69,7 +74,7 @@
     {
       "id": "images",
       "severity": "must",
-      "rule": "Collect HTTPS image URLs from Markdown ![alt](url) and HTML img src attributes anywhere in the body. Deduplicate parsed URLs in first-seen order. Ignore bare links, invalid URLs, relative paths and all other schemes including http, data and javascript. Never download images."
+      "rule": "Collect HTTPS image URLs from Markdown ![alt](url) and HTML img src attributes anywhere in the body. Deduplicate parsed URLs in first-seen order. Accept ASCII domain names, including xn-- names, and plain dotted IPv4 addresses as hosts. Ignore bare links, invalid URLs, relative paths and all other schemes including http, data and javascript. Never download images."
     },
     {
       "id": "configuration",

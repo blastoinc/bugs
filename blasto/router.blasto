@@ -1,0 +1,36 @@
+import { IssueEvent } from "./event.blasto";
+
+/// Name the labels that stop both routes.
+export function blocks(label: string): boolean {
+    return match (label) {
+        "wontfix" | "duplicate" | "invalid" | "spam" => true,
+        _ => false,
+    };
+}
+
+/// Choose bug, feature-request or build-pr. Empty text means the event is ineligible.
+/// Labels arrive in lowercase from readEvent.
+export function routeEvent(event: IssueEvent): string {
+    if (event.action !== "labeled" || event.state !== "open" || !event.has_labels) {
+        return "";
+    }
+    if (event.added !== "confirmed" && event.added !== "build-pr") {
+        return "";
+    }
+    if (event.labels.some(label => blocks(label))) {
+        return "";
+    }
+    if (event.added === "build-pr") {
+        return "build-pr";
+    }
+    // An explicit bug label wins if both product forms' labels are present.
+    if (event.labels.includes("bug") || !event.labels.includes("feature-request")) {
+        return "bug";
+    }
+    return event.labels.includes("build-pr") ? "build-pr" : "feature-request";
+}
+
+/// Check the route chosen by the workflow. An empty one means the workflow did not choose.
+export function routesAgree(expected: string, route: string): boolean {
+    return expected === "" || expected === route;
+}

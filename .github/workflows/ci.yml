@@ -17,7 +17,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Test intake bridge
+      - name: Install Blasto
+        env:
+          RELEASE: https://github.com/blastoinc/blasto/releases/download/v0.7.0
+          ARCHIVE: blasto-0.7.0-linux-x64.tar.gz
+        run: |
+          mkdir "$RUNNER_TEMP/blasto"
+          cd "$RUNNER_TEMP/blasto"
+          curl --fail --silent --show-error --location --retry 3 --remote-name-all "$RELEASE/$ARCHIVE" "$RELEASE/SHA256SUMS"
+          grep --fixed-strings "  $ARCHIVE" SHA256SUMS > archive.sha256
+          sha256sum --check --strict archive.sha256
+          tar -xzf "$ARCHIVE" blasto
+          echo "$RUNNER_TEMP/blasto" >> "$GITHUB_PATH"
+      - name: Check and test Blasto code
+        run: |
+          blasto check blasto/main.blasto
+          blasto test blasto/main.blasto
+      - name: Verify the compiled program matches its recorded sources
+        run: |
+          LC_ALL=C sha256sum blasto/*.blasto generated/blasto/program.wasm | diff generated/blasto/SHA256SUMS -
+      - name: Test the host and compiled program
         run: node --test tests/*.test.mjs
       - uses: actions/setup-python@v5
         with:

@@ -1,0 +1,43 @@
+/// Say whether one character is whitespace. Matches \s in JavaScript regular expressions.
+export function isSpace(character: string): boolean {
+    return match (Bytes.toHex(Bytes.fromString(character))) {
+        "09" | "0a" | "0b" | "0c" | "0d" | "20" | "c2a0" | "e19a80" => true,
+        "e28080" | "e28081" | "e28082" | "e28083" | "e28084" | "e28085" => true,
+        "e28086" | "e28087" | "e28088" | "e28089" | "e2808a" => true,
+        "e280a8" | "e280a9" | "e280af" | "e2819f" | "e38080" | "efbbbf" => true,
+        _ => false,
+    };
+}
+
+/// Read from a position to the end.
+export function from(text: string, start: u32): string {
+    return text.slice(i64(start), i64(text.length));
+}
+
+/// Read up to a position.
+export function upTo(text: string, end: u32): string {
+    return text.slice(0, i64(end));
+}
+
+/// Read up to the first separator, or everything when it is absent.
+export function before(text: string, separator: string): string {
+    return upTo(text, text.indexOf(separator) ?? text.length);
+}
+
+/// Remove leading whitespace. The built-in trim covers ASCII and the loop covers the rest.
+export function skipSpaces(text: string): string {
+    let rest = text.trimStart();
+    while (isSpace(rest.charAt(0) ?? "")) {
+        rest = from(rest, 1).trimStart();
+    }
+    return rest;
+}
+
+/// Remove whitespace from both ends.
+export function tidy(text: string): string {
+    let rest = skipSpaces(text).trimEnd();
+    while (rest.length > 0 && isSpace(rest.charAt(rest.length - 1) ?? "")) {
+        rest = upTo(rest, rest.length - 1).trimEnd();
+    }
+    return rest;
+}
