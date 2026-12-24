@@ -1,0 +1,93 @@
+import { from, isSpace, skipSpaces, tidy, upTo } from "./text.blasto";
+
+/// Name the headings of both issue forms. Others end a section but are not kept.
+export function formHeading(name: string): boolean {
+    return match (name) {
+        "product / repository" | "target repository / product" => true,
+        "severity" | "environment / version" | "reproduction steps" => true,
+        "expected behavior" | "actual behavior" => true,
+        "problem statement" | "desired outcome" | "acceptance criteria" => true,
+        "screenshots, logs, or attachments" => true,
+        "mockups, screenshots, or references" => true,
+        _ => false,
+    };
+}
+
+/// Say whether a line contains a line break other than a newline, such as a lone carriage return.
+export function hasBreak(line: string): boolean {
+    const separator = Bytes.toString(Bytes.fromHex("e280a8")) ?? "";
+    const paragraph = Bytes.toString(Bytes.fromHex("e280a9")) ?? "";
+    return line.includes("\r") || line.includes(separator) || line.includes(paragraph);
+}
+
+/// Read the run of at least three backticks or tildes that can open or close fenced code.
+export function fenceMarker(line: string): string {
+    const text = line.stripPrefix(" ").stripPrefix(" ").stripPrefix(" ");
+    if ((!text.startsWith("```") && !text.startsWith("~~~")) || hasBreak(text)) {
+        return "";
+    }
+    const mark = text.charAt(0) ?? "";
+    let length: u32 = 3;
+    while ((text.charAt(length) ?? "") === mark) {
+        length++;
+    }
+    return upTo(text, length);
+}
+
+/// Say whether a line is a level-three heading.
+export function isHeading(line: string): boolean {
+    // Two spaces after the marks make an empty heading. One space alone does not.
+    return line.startsWith("###") && isSpace(line.charAt(3) ?? "") && line.length > 4
+        && !hasBreak(skipSpaces(from(line, 3)));
+}
+
+/// Turn a raw answer into the value sent to intake.
+export function answer(raw: string): string {
+    const value = tidy(raw.replaceAll("\r\n", "\n"));
+    return value === "_No response_" ? "" : value;
+}
+
+/// Read the form answers by lowercase heading. The first of two equal headings wins.
+export function parseSections(body: string): Map<string, string> {
+    const sections = new Map<string, string>();
+    // End the last line so that every line is read by the same loop.
+    const text = body + "\n";
+    let heading = "";
+    let answer_start: u32 = 0;
+    let line_start: u32 = 0;
+    let fence = "";
+    let carry = "";
+    let chunk_start: u32 = 0;
+
+    // A list holds up to 1,024 items, so split 1,000 characters at a time.
+    while (chunk_start < text.length) {
+        const chunk = text.slice(i64(chunk_start), i64(chunk_start) + 1000);
+        chunk_start += 1000;
+        const lines: string[] = (carry + chunk).split("\n");
+        carry = lines.at(-1) ?? "";
+        for (let i: u32 = 0; i + 1 < lines.length; i++) {
+            const whole = lines[i];
+            const line = whole.stripSuffix("\r");
+            const marker = fenceMarker(line);
+            if (marker !== "") {
+                if (fence === "") {
+                    fence = marker;
+                } else if (marker.startsWith(fence) && tidy(from(line, (line.indexOf(marker) ?? 0) + marker.length)) === "") {
+                    fence = "";
+                }
+            }
+            if (fence === "" && isHeading(line)) {
+                if (formHeading(heading) && !sections.has(heading)) {
+                    sections.set(heading, answer(body.slice(i64(answer_start), i64(line_start))));
+                }
+                heading = tidy(from(line, 3)).toLowerCase();
+                answer_start = line_start + whole.length + 1;
+            }
+            line_start += whole.length + 1;
+        }
+    }
+    if (formHeading(heading) && !sections.has(heading)) {
+        sections.set(heading, answer(from(body, answer_start)));
+    }
+    return sections;
+}

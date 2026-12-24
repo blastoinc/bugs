@@ -1,0 +1,73 @@
+import { extractAttachments } from "./attachments.blasto";
+import { IssueEvent } from "./event.blasto";
+import { parseSections } from "./parser.blasto";
+
+/// The JSON object for POST /api/intake/bugs.
+export interface BugReport {
+    issue_number: i64;
+    issue_url: string;
+    title: string;
+    body: string;
+    target_repo: string;
+    attachments: string[];
+    severity: string;
+    environment: string;
+    reproduction_steps: string;
+    expected_behavior: string;
+    actual_behavior: string;
+}
+
+/// The JSON object for POST /api/intake/feature-requests.
+export interface FeatureRequest {
+    issue_number: i64;
+    issue_url: string;
+    title: string;
+    body: string;
+    target_repo: string;
+    attachments: string[];
+    problem_statement: string;
+    desired_outcome: string;
+    acceptance_criteria: string;
+    auto_build_pr: boolean;
+}
+
+/// Choose the intake endpoint for a route.
+export function requestPath(route: string): string {
+    return route === "bug" ? "/api/intake/bugs" : "/api/intake/feature-requests";
+}
+
+/// Write the JSON body for a route.
+export function requestBody(event: IssueEvent, route: string): string {
+    const sections = parseSections(event.body);
+    const repository = sections.get("product / repository") ?? sections.get("target repository / product") ?? "";
+    const images = extractAttachments(event.body);
+    if (route === "bug") {
+        const report: BugReport = {
+            issue_number: event.number,
+            issue_url: event.url,
+            title: event.title,
+            body: event.body,
+            target_repo: repository,
+            attachments: images.urls,
+            severity: sections.get("severity") ?? "",
+            environment: sections.get("environment / version") ?? "",
+            reproduction_steps: sections.get("reproduction steps") ?? "",
+            expected_behavior: sections.get("expected behavior") ?? "",
+            actual_behavior: sections.get("actual behavior") ?? "",
+        };
+        return JSON.stringify(report);
+    }
+    const request: FeatureRequest = {
+        issue_number: event.number,
+        issue_url: event.url,
+        title: event.title,
+        body: event.body,
+        target_repo: repository,
+        attachments: images.urls,
+        problem_statement: sections.get("problem statement") ?? "",
+        desired_outcome: sections.get("desired outcome") ?? "",
+        acceptance_criteria: sections.get("acceptance criteria") ?? "",
+        auto_build_pr: route === "build-pr",
+    };
+    return JSON.stringify(request);
+}

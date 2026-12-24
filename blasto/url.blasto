@@ -1,0 +1,139 @@
+import { before, from, upTo } from "./text.blasto";
+
+/// Percent-encode controls, spaces, non-ASCII text and the reserved characters.
+export function encode(text: string, reserved: string): string {
+    let out = "";
+    for (const code of Bytes.fromString(text)) {
+        const one = Bytes.from([code]);
+        const character = Bytes.toString(one) ?? "";
+        if (code > 32 && code < 127 && !reserved.includes(character)) {
+            out += character;
+        } else {
+            out += "%" + Bytes.toHex(one).toUpperCase();
+        }
+    }
+    return out;
+}
+
+/// Remove controls and spaces from the end.
+export function trimControls(text: string): string {
+    let end = text.length;
+    while (end > 0 && (Bytes.fromString(text.charAt(end - 1) ?? "")[0] ?? 33) <= 32) {
+        end--;
+    }
+    return upTo(text, end);
+}
+
+/// Say whether text is one or more decimal digits.
+export function isDigits(text: string): boolean {
+    for (const code of Bytes.fromString(text)) {
+        if (code < 48 || code > 57) {
+            return false;
+        }
+    }
+    return text !== "";
+}
+
+/// Say whether a number is written plainly and fits in 0 through most.
+export function isPlainNumber(text: string, most: u32): boolean {
+    if (!isDigits(text) || text.length > 5 || (text.length > 1 && text.startsWith("0"))) {
+        return false;
+    }
+    return u32(text) <= most;
+}
+
+/// Accept an ASCII domain name or a plain dotted IPv4 address, in lowercase.
+export function isHost(host: string): boolean {
+    for (const code of Bytes.fromString(host)) {
+        if (code < 33 || code > 126) {
+            return false;
+        }
+        const character = Bytes.toString(Bytes.from([code])) ?? "";
+        if ("#/:<>?@[\\]^|%".includes(character)) {
+            return false;
+        }
+    }
+    if (const parts: string[] = host.split(".")) {
+        const dotted = parts.length > 1 && (parts.at(-1) ?? "") === "";
+        const last = parts.at(dotted ? -2 : -1) ?? "";
+        // Browsers read a numeric ending as IPv4, including short, octal and hex forms.
+        if (isDigits(last) || last.startsWith("0x")) {
+            return parts.length === 4 && parts.every(part => isPlainNumber(part, 255));
+        }
+        return host !== "";
+    } else {
+        return false;
+    }
+}
+
+/// Resolve . and .. in a path and encode the rest.
+export function cleanPath(path: string): string {
+    if (const parts: string[] = path.split("/")) {
+        const kept: string[] = [];
+        for (let i: u32 = 0; i < parts.length; i++) {
+            const part = parts[i];
+            const dots = part.toLowerCase().replaceAll("%2e", ".");
+            if (dots === ".." && kept.length > 0) {
+                kept.remove(kept.length - 1);
+            }
+            if (dots !== "." && dots !== "..") {
+                kept.push(encode(part, "\"#<>?`{}"));
+            } else if (i + 1 === parts.length) {
+                kept.push("");
+            }
+        }
+        return "/" + kept.join("/");
+    } else {
+        return "";
+    }
+}
+
+/// Write an HTTPS address the way a browser does. Empty text means it is not usable.
+export function httpsUrl(source: string): string {
+    if (upTo(source, 8).toLowerCase() !== "https://") {
+        return "";
+    }
+    let rest = trimControls(from(source, 8)).replaceAll("\t", "").replaceAll("\n", "").replaceAll("\r", "");
+    while (rest.startsWith("/") || rest.startsWith("\\")) {
+        rest = from(rest, 1);
+    }
+
+    const without_fragment = before(rest, "#");
+    const fragment = rest.length === without_fragment.length ? ""
+        : "#" + encode(from(rest, without_fragment.length + 1), "\"<>`");
+    const location = before(without_fragment, "?");
+    const query = without_fragment.length === location.length ? ""
+        : "?" + encode(from(without_fragment, location.length + 1), "\"#<>'");
+    const slashed = location.replaceAll("\\", "/");
+    const authority = before(slashed, "/");
+    const path = cleanPath(from(slashed, authority.length + 1));
+
+    // Text before the last @ is a user name and password.
+    let server = authority;
+    while (server.includes("@")) {
+        server = from(server, before(server, "@").length + 1);
+    }
+    let login = "";
+    if (server.length < authority.length) {
+        const pair = upTo(authority, authority.length - server.length - 1);
+        const user = before(pair, ":");
+        const reserved = "\"#/:;<=>?@[\\]^`{|}";
+        const password = encode(from(pair, user.length + 1), reserved);
+        login = encode(user, reserved) + (password === "" ? "" : ":" + password);
+        login = login === "" ? "" : login + "@";
+    }
+
+    const host = before(server, ":").toLowerCase();
+    let port = from(server, host.length + 1);
+    if (port !== "" && !isDigits(port)) {
+        return "";
+    }
+    while (port.length > 1 && port.startsWith("0")) {
+        port = from(port, 1);
+    }
+    if (!isHost(host) || path === "" || (port !== "" && !isPlainNumber(port, 65535))) {
+        return "";
+    }
+    const shown_port = port === "" || port === "443" ? "" : ":" + port;
+    return "https://" + login + host + shown_port + path + query + fragment;
+}

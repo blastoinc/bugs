@@ -1,0 +1,324 @@
+import { extractAttachments, imageSource } from "./attachments.blasto";
+import { decodeText, readEvent } from "./event.blasto";
+import { parseSections } from "./parser.blasto";
+import { BugReport, FeatureRequest, requestBody, requestPath } from "./request.blasto";
+import { routeEvent, routesAgree } from "./router.blasto";
+import { httpsUrl } from "./url.blasto";
+
+/// What the host does next. The outcome is send, skip or error.
+interface Decision { outcome: string; message: string; path: string; body: string; }
+
+function stop(outcome: string, message: string): Decision {
+    return { outcome: outcome, message: message, path: "", body: "" };
+}
+
+/// Decide what to do with one GitHub event. Messages never repeat issue content.
+function decide(json: string, expected: string): Decision {
+    const event = readEvent(json);
+    if (!event.readable) {
+        return stop("error", "Unable to read the GitHub event from GITHUB_EVENT_PATH.");
+    }
+    const route = routeEvent(event);
+    if (route === "") {
+        return stop("skip", "Skipping intake. This issue label event is ineligible.");
+    }
+    if (!routesAgree(expected, route)) {
+        return stop("error", "Intake skipped because the workflow and script selected different routes.");
+    }
+    if (!event.has_details) {
+        return stop("error", "The GitHub event is missing required issue details.");
+    }
+    return { outcome: "send", message: "", path: requestPath(route), body: requestBody(event, route) };
+}
+
+function main(@stdin event: string, expected: string): void {
+    console.log(JSON.stringify(decide(event, expected)));
+}
+
+// Fixtures. Tests use made-up issues and never contact a server.
+
+/// Build an event. The added label joins the comma-separated existing labels.
+function eventWith(action: string, state: string, added: string, existing: string, body: string): string {
+    const names = existing === "" ? added : existing + "," + added;
+    const labels = names.split(",").map(name => `{"id":7,"name":${JSON.stringify(name)},"description":null}`).join(",");
+    return `{"action":${JSON.stringify(action)},"label":{"name":${JSON.stringify(added)},"default":false},`
+        + `"issue":{"url":"https://api.example.test/42","number":42,"user":{"login":"[}\\"","body":"no"},`
+        + `"html_url":"https://github.com/blastoinc/bugs/issues/42","title":"Saving a draft","state":${JSON.stringify(state)},`
+        + `"labels":[${labels}],"body":${body}},"sender":{"name":"confirmed","labels":[{}]}}`;
+}
+
+function labeled(added: string, existing: string): string {
+    return eventWith("labeled", "open", added, existing, "\"\"");
+}
+
+function withBody(added: string, existing: string, body: string): string {
+    return eventWith("labeled", "open", added, existing, JSON.stringify(body));
+}
+
+function routeOf(json: string): string {
+    return routeEvent(readEvent(json));
+}
+
+function skips(json: string): boolean {
+    const decision = decide(json, "");
+    return decision.outcome === "skip" && decision.message.startsWith("Skipping intake") && decision.path === "" && decision.body === "";
+}
+
+/// Say whether a closed state and every blocked label stop a route that otherwise works.
+function vetoed(added: string, existing: string): boolean {
+    const prefix = existing === "" ? "" : existing + ",";
+    const blocked: string[] = ["wontfix", "duplicate", "invalid", "spam", "SPAM", "WontFix", "Duplicate", "INVALID"];
+    return routeOf(labeled(added, existing)) !== "" && skips(eventWith("labeled", "closed", added, existing, "\"\""))
+        && blocked.every(label => skips(labeled(added, prefix + label)));
+}
+
+function images(body: string): string {
+    return extractAttachments(body).urls.join(" ");
+}
+
+function section(body: string, heading: string): string {
+    return parseSections(body).get(heading) ?? "(missing)";
+}
+
+// Form defaults, unrelated labels and old approvals never trigger a request.
+test(["triage", "bug", "feature-request", "help wanted", "unconfirmed"].every(label => skips(labeled(label, "triage"))) === true);
+test(["triage", "bug", "feature-request", "help wanted", "unconfirmed"].every(label => skips(labeled(label, "feature-request,confirmed,build-pr"))) === true);
+test(skips(withBody("triage", "bug", "### Severity\nCritical\n### build-pr\nconfirmed")) === true);
+
+// Only a labeled event with an open issue and available labels is eligible.
+test(["opened", "unlabeled", "edited", "reopened", ""].every(action => skips(eventWith(action, "open", "confirmed", "bug", "\"\""))) === true);
+test(skips('{"label":{"name":"confirmed"},"issue":{"state":"open","labels":[]}}') === true);
+test(skips('{"action":"labeled","issue":{"state":"open","labels":[{"name":"confirmed"}]}}') === true);
+test(skips('{"action":"labeled","label":{"name":"confirmed"}}') === true);
+test(skips('{"action":"labeled","label":{"name":"confirmed"},"issue":null}') === true);
+test(skips('{"action":"labeled","label":{"name":"confirmed"},"issue":{"state":"open"}}') === true);
+test(skips('{"action":"labeled","label":{"name":"confirmed"},"issue":{"state":"open","labels":null}}') === true);
+test(skips('{"action":"labeled","label":{"name":"confirmed"},"issue":{"labels":[{"name":"confirmed"}]}}') === true);
+
+// Closed or blocked issues veto every route.
+test(vetoed("confirmed", "bug") === true);
+test(vetoed("confirmed", "feature-request") === true);
+test(vetoed("confirmed", "feature-request,build-pr") === true);
+test(vetoed("build-pr", "feature-request") === true);
+
+// Confirmation defaults to bug and an explicit bug wins conflicting type labels.
+test(routeOf(labeled("confirmed", "")) === "bug");
+test(routeOf(labeled("confirmed", "triage,build-pr")) === "bug");
+test(routeOf(labeled("confirmed", "feature-request,bug")) === "bug");
+test(routeOf(labeled("confirmed", "feature-request,build-pr,Bug")) === "bug");
+test(routeOf(labeled("Confirmed", "Feature-Request")) === "feature-request");
+test(routeOf(labeled("confirmed", "feature-request,Build-PR")) === "build-pr");
+test(routeOf(labeled("BUILD-PR", "bug")) === "build-pr");
+test(routeOf('{"action":"labeled","label":{"name":"confirmed"},"issue":{"state":"open","labels":["feature-request","confirmed"]}}') === "feature-request");
+
+// A workflow route cannot bypass the independent decision.
+test(decide(labeled("confirmed", "bug"), "build-pr").outcome === "error");
+test(decide(labeled("confirmed", "bug"), "build-pr").message.endsWith("different routes.") === true);
+test(decide(labeled("confirmed", "bug"), "build-pr").body === "");
+test(decide(labeled("triage", ""), "build-pr").outcome === "skip");
+test(decide(labeled("confirmed", "bug"), "bug").outcome === "send");
+test(decide(labeled("confirmed", "bug"), "").outcome === "send");
+test(decide(labeled("confirmed", "feature-request"), "build-pr").outcome === "error");
+test(decide(labeled("confirmed", "feature-request,build-pr"), "feature-request").outcome === "error");
+test(decide(labeled("build-pr", "bug"), "bug").outcome === "error");
+test(routeOf('{"action":"labeled","label":{"name":"\\u0063onfirmed"},"issue":{"state":"open","labels":[{"name":"confirmed"}]}}') === "bug");
+
+// Unreadable events and missing details stop before anything is sent.
+test(["", "{", "null", "{}}", '{"action":"labeled', '{"action":"labeled"} {}'].every(json => decide(json, "").outcome === "error") === true);
+test(["{}", "[]"].every(json => decide(json, "").outcome === "skip") === true);
+test(decide('{"action":"labeled","label":{"name":"confirmed"},"issue":{"state":"open","labels":[]}}', "").message.includes("missing required issue details") === true);
+test(readEvent(' {\n "action" : "say \\"hi\\" \\\\" , "issue" : {"number": 7, "title":"\\u0041, }{"} } ').action === "say \"hi\" \\");
+test(readEvent('{"issue":{"number": 7, "title":"\\u0041, }{"}}').title === "A, }{");
+test(readEvent('{"issue":{"number": 7}}').number === 7);
+
+// Form sections handle CRLF, blank answers, Markdown and fenced headings.
+function formBody(): string {
+    return ["Introduction", "### Product / Repository", "", "blastoinc/core  ",
+        "### Environment / version", "", "_No response_", "",
+        "### Actual Behavior", "First line", "", "~~~log", "### Severity", "~~~",
+        "### Screenshots, Logs, or Attachments", "https://example.test/log"].join("\r\n");
+}
+test(parseSections(formBody()).size === 4);
+test(section(formBody(), "product / repository") === "blastoinc/core");
+test(section(formBody(), "environment / version") === "");
+test(section(formBody(), "actual behavior") === "First line\n\n~~~log\n### Severity\n~~~");
+test(section(formBody(), "screenshots, logs, or attachments") === "https://example.test/log");
+test(section("no form headings", "severity") === "(missing)");
+test(parseSections("no form headings").size === 0);
+test(section("### Severity\nHigh\n### SEVERITY\nLow", "severity") === "High");
+test(section("### Severity\n\n### Severity\nLow", "severity") === "");
+test(section("### Severity\n  _No response_  \n", "severity") === "");
+test(section("### Severity\nHigh\n### Something else\nLow", "severity") === "High");
+test(section("### Severity\nHigh\n#### Detail\n###Low\n ### Low", "severity") === "High\n#### Detail\n###Low\n ### Low");
+test(section("###\t Severity \nHigh", "severity") === "High");
+test(section("### Severity\nHigh\n###  \nLow", "severity") === "High");
+test(section("```\n### Severity\nHigh\n```", "severity") === "(missing)");
+test(section("### Actual behavior\n````\n```\n### Severity\n````\n### Severity\nLow", "severity") === "Low");
+test(section("### Actual behavior\n```\n~~~\n### Severity\n``` text\n### Severity\nHigh", "severity") === "(missing)");
+test(section("   ~~~~ log\n### Severity\nHigh\n   ~~~~~  \n### Severity\nLow", "severity") === "Low");
+test(section("    ```\n### Severity\nHigh", "severity") === "High");
+test(section("### Severity\n" + "line\n".repeat(3000) + "### Environment / Version\nLinux", "environment / version") === "Linux");
+test(section("### Severity\n" + "line\n".repeat(3000), "severity").length === 14999);
+test(section("### Actual Behavior\nBefore\n```\n### Severity\nHigh", "actual behavior") === "Before\n```\n### Severity\nHigh");
+test(section("### Actual Behavior\r\n```\r\n### Severity\r\n```\r\n### Severity\r\nLow\r\n", "severity") === "Low");
+test(section("### Actual Behavior\n~~~\n```\n~~~\n### Severity\nLow", "severity") === "Low");
+test(section("### Severity\n_No response_\n\nHigh", "severity") === "_No response_\n\nHigh");
+test(section("### Severity\n_no response_", "severity") === "_no response_");
+test(section("### Severity", "severity") === "");
+test(section(decodeText('"### Severity\\u00a0\\n\\u3000Très élevé 😀\\u00a0"'), "severity") === "Très élevé 😀");
+test(["", "\n", "\r\n", "###", "### "].every(body => parseSections(body).size === 0) === true);
+
+// Markdown and HTML images keep document order once each, with titles and query strings.
+test(images(`
+    <IMG alt="screenshot" SRC = 'https://example.test/first.png' width="50">
+    ![preview](https://example.test/shot(2).png "after saving")
+    ![](https://example.test/first.png)
+    <img src="https://example.test/third?a=1&amp;b=2">
+    ![same](<https://example.test/third?a=1&b=2>)
+    <img
+      src=https://example.test/fourth>
+`) === "https://example.test/first.png https://example.test/shot(2).png https://example.test/third?a=1&b=2 https://example.test/fourth");
+test(images("![a](https://example.test/a)![b](https://example.test/b)") === "https://example.test/a https://example.test/b");
+test(images("![a](https://example.test/a 'one')![b]( https://example.test/b (two) )") === "https://example.test/a https://example.test/b");
+test(images("![a](<https://example.test/a b.png> \"title\")") === "https://example.test/a%20b.png");
+test(images("![a](https://example.test/a_(1)_(2).png)") === "https://example.test/a_(1)_(2).png");
+test(images("![a](https://example.test/a_((1)).png)") === "");
+test(images("![a\nb](https://example.test/a)") === "");
+test(images("![open ![a](https://example.test/a)") === "https://example.test/a");
+test(images("![a](https://example.test/a b)") === "");
+test(images("<img src='https://example.test/a'/><IMG\tSRC=https://example.test/b>") === "https://example.test/a https://example.test/b");
+test(images("<image src='https://example.test/a'> <img src='https://example.test/b'") === "");
+test(images("![a](https://example.test/?a=1&amp;b=2) <img src=https://example.test/?a=1&amp;b=2>") === "https://example.test/?a=1&b=2");
+test(images("<img alt=\"src='https://example.test/alt'\" data-src='https://example.test/lazy' src='https://example.test/real'>") === "https://example.test/real");
+test(images("![a](HTTPS://EXAMPLE.test:443/a) ![b](https://example.test/b) ![c](https://example.test/x/../a)") === "https://example.test/a https://example.test/b");
+test(images("```\n![a](https://example.test/a)\n```") === "https://example.test/a");
+test(images("É😀İ ![é](https://example.test/é) <IMG SRC='https://example.test/b'>") === "https://example.test/%C3%A9 https://example.test/b");
+test(images("![a](<https://example.test/a) ![b](https://example.test/b)") === "https://example.test/b");
+test(images("![a](//example.test/a) ![b](ftp://example.test/b) ![c](blob:https://example.test/c) <img src=''> <img>") === "");
+
+// Only valid HTTPS image sources are collected.
+test(images(`
+    [link](https://example.test/page) https://example.test/not-embedded.png
+    <img data-src="https://example.test/lazy" alt="a src='https://example.test/alt'">
+    <img src="javascript:alert(1)"> <img src='data:image/png;base64,xyz'>
+    ![bad](javascript:alert(1)) ![data](data:image/svg+xml,xyz)
+    ![insecure](http://example.test/pic) <img src="http://example.test/pic">
+    ![relative](/pic) ![no host](https://) <img src="https://bad host/pic">
+`) === "");
+test(imageSource("data-src=\"https://example.test/lazy\" alt=\"a src='https://example.test/alt'\"") === "");
+test(imageSource("alt=\"src=x\" hidden src = \"real\" src=\"second\"") === "real");
+test(imageSource("src alt='x'") === "");
+
+// Addresses are written the way a browser does, so equal ones match.
+test(httpsUrl("HTTPS://Example.TEST") === "https://example.test/");
+test(httpsUrl("https://example.test:443/a/./b/../c?q=a b#d e") === "https://example.test/a/c?q=a%20b#d%20e");
+test(httpsUrl("https://example.test:08443\\a\\%2E%2e\\b") === "https://example.test:8443/b");
+test(httpsUrl("https://example.test/café") === "https://example.test/caf%C3%A9");
+test(httpsUrl("https://me:a@b@example.test/") === "https://me:a%40b@example.test/");
+test(httpsUrl("https://192.0.2.1/a") === "https://192.0.2.1/a");
+test(["https://", "https:///", "https://user@", "https://a b/", "https://a.test:x/", "https://a.test:65536/"].every(url => httpsUrl(url) === "") === true);
+test(["https://café.test/", "https://[::1]/", "https://127.1/", "https://0x7f.0.0.1/", "https://a%2eb/"].every(url => httpsUrl(url) === "") === true);
+
+// A confirmed bug sends the structured report and images.
+function bugBody(): string {
+    return "### Product / Repository\n\nblastoinc/admin\n\n### Severity\n\nHigh\n\n### Environment / Version\n\nFirefox on Linux\n\n"
+        + "### Reproduction Steps\n\n1. Open the editor\n2. Save\n\n### Expected Behavior\n\nDraft saved\n\n"
+        + "### Actual Behavior\n\nError ![error](https://example.test/error.png)\n\n"
+        + "### Screenshots, Logs, or Attachments\n\n<img src=\"https://example.test/details.png\">";
+}
+function bugSent(): string {
+    const report: BugReport = {
+        issue_number: 42,
+        issue_url: "https://github.com/blastoinc/bugs/issues/42",
+        title: "Saving a draft",
+        body: bugBody(),
+        target_repo: "blastoinc/admin",
+        attachments: ["https://example.test/error.png", "https://example.test/details.png"],
+        severity: "High",
+        environment: "Firefox on Linux",
+        reproduction_steps: "1. Open the editor\n2. Save",
+        expected_behavior: "Draft saved",
+        actual_behavior: "Error ![error](https://example.test/error.png)",
+    };
+    return JSON.stringify(report);
+}
+test(decide(withBody("confirmed", "triage,bug", bugBody()), "bug").path === "/api/intake/bugs");
+test(decide(withBody("confirmed", "triage,bug", bugBody()), "bug").body === bugSent());
+
+// Quotes, backslashes, controls and Unicode reach the payload unchanged.
+function awkward(): string {
+    return decodeText('"say \\"hi\\" C:\\\\new\\\\u0041 \\u0001\\b\\f\\t\\u001f\\u007f\\u2028 é 😀 </script>\\r\\nnext\\n\\\\"');
+}
+function keepsText(added: string, existing: string): boolean {
+    const body = "### Actual Behavior\n" + awkward() + "\n### Problem Statement\n" + awkward();
+    const event = withBody(added, existing, body).replaceAll(JSON.stringify("Saving a draft"), JSON.stringify(awkward()));
+    const sent = decide(event, "").body;
+    const answered = awkward().replaceAll("\r\n", "\n");
+    if (existing === "bug") {
+        if (const report: BugReport = JSON.parse(sent)) {
+            return report.title === awkward() && report.body === body && report.actual_behavior === answered;
+        } else {
+            return false;
+        }
+    }
+    if (const request: FeatureRequest = JSON.parse(sent)) {
+        return request.title === awkward() && request.body === body && request.problem_statement === answered;
+    } else {
+        return false;
+    }
+}
+test(awkward().includes("C:\\new\\u0041 ") === true);
+test(keepsText("confirmed", "bug") === true);
+test(keepsText("confirmed", "feature-request") === true);
+test(decodeText('"\\ud83d\\ude00\\/"') === "😀/");
+
+// Missing answers and an absent body become empty strings.
+function blankReport(body: string): boolean {
+    if (const report: BugReport = JSON.parse(decide(eventWith("labeled", "open", "confirmed", "", body), "bug").body)) {
+        return report.body === "" && report.target_repo === "" && report.attachments.length === 0 && report.severity === ""
+            && report.environment === "" && report.reproduction_steps === "" && report.expected_behavior === "" && report.actual_behavior === "";
+    } else {
+        return false;
+    }
+}
+test(blankReport("null") === true);
+test(blankReport("\"\"") === true);
+
+// A confirmed feature request sends structured criteria without an automatic build.
+function featureBody(): string {
+    return "### Target Repository / Product\nblastoinc/website\n\n### Problem Statement\nI lose my draft on refresh.\n\n"
+        + "### Desired Outcome\nRestore my edits.\n\n### Acceptance Criteria\n- [ ] Reload keeps text\n- [ ] Discard clears text\n\n"
+        + "### Mockups, Screenshots, or References\n![mockup](https://example.test/draft.png)";
+}
+function featureSent(): string {
+    const request: FeatureRequest = {
+        issue_number: 42,
+        issue_url: "https://github.com/blastoinc/bugs/issues/42",
+        title: "Saving a draft",
+        body: featureBody(),
+        target_repo: "blastoinc/website",
+        attachments: ["https://example.test/draft.png"],
+        problem_statement: "I lose my draft on refresh.",
+        desired_outcome: "Restore my edits.",
+        acceptance_criteria: "- [ ] Reload keeps text\n- [ ] Discard clears text",
+        auto_build_pr: false,
+    };
+    return JSON.stringify(request);
+}
+function builds(json: string): boolean {
+    const decision = decide(json, "build-pr");
+    if (const request: FeatureRequest = JSON.parse(decision.body)) {
+        return decision.outcome === "send" && decision.path === "/api/intake/feature-requests"
+            && request.auto_build_pr && request.body === "" && request.attachments.length === 0;
+    } else {
+        return false;
+    }
+}
+test(decide(withBody("confirmed", "triage,feature-request", featureBody()), "feature-request").path === "/api/intake/feature-requests");
+test(decide(withBody("confirmed", "triage,feature-request", featureBody()), "feature-request").body === featureSent());
+
+// build-pr alone or already present on a confirmed feature sets auto_build_pr.
+test(builds(eventWith("labeled", "open", "build-pr", "", "null")) === true);
+test(builds(labeled("build-pr", "bug")) === true);
+test(builds(labeled("build-pr", "feature-request,confirmed")) === true);
+test(builds(labeled("confirmed", "feature-request,build-pr")) === true);
