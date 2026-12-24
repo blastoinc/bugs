@@ -1,0 +1,98 @@
+import { from, upTo } from "./text.blasto";
+import { isText } from "./event.blasto";
+
+export function digits(text: string, start: u32): u32 {
+    let end = start;
+    while (end < text.length && "0123456789".includes(text.charAt(end) ?? "")) {
+        end++;
+    }
+    return end;
+}
+
+export function literal(text: string): boolean {
+    if (text === "true" || text === "false" || text === "null") {
+        return true;
+    }
+    const number = text.stripPrefix("-");
+    let end: u32 = number.startsWith("0") ? 1 : digits(number, 0);
+    if (end === 0) {
+        return false;
+    }
+    if ((number.charAt(end) ?? "") === ".") {
+        const fraction = digits(number, end + 1);
+        if (fraction === end + 1) {
+            return false;
+        }
+        end = fraction;
+    }
+    if ((number.charAt(end) ?? "").toLowerCase() === "e") {
+        end++;
+        const sign = number.charAt(end) ?? "";
+        if (sign === "+" || sign === "-") {
+            end++;
+        }
+        return end < number.length && digits(number, end) === number.length;
+    }
+    return end === number.length;
+}
+
+/// Validate even ignored fields before the selective GitHub reader runs.
+/// Blasto JSON.parse requires a fixed schema, so use it for individual strings.
+export function validObject(json: string): boolean {
+    let rest = json;
+    let stack = "";
+    let expect = "root";
+    while (rest !== "") {
+        const ch = rest.charAt(0) ?? "";
+        if (" \t\r\n".includes(ch)) {
+            rest = from(rest, 1);
+            continue;
+        }
+        if (expect === "root" && ch !== "{") {
+            return false;
+        }
+        if (ch === "}" || ch === "]") {
+            if (!stack.startsWith(ch) || (expect !== "end" && expect !== "first" && expect !== "array")) {
+                return false;
+            }
+            stack = from(stack, 1);
+            expect = "end";
+        } else if (expect === "end") {
+            if (stack === "" || ch !== ",") {
+                return false;
+            }
+            expect = stack.startsWith("}") ? "key" : "value";
+        } else if (expect === "colon") {
+            if (ch !== ":") {
+                return false;
+            }
+            expect = "value";
+        } else if (ch === "\"") {
+            const masked = rest.replaceAll("\\\\", "__").replaceAll("\\\"", "__");
+            const end = (from(masked, 1).indexOf("\"") ?? masked.length) + 1;
+            if (end >= rest.length || !isText(upTo(rest, end + 1))) {
+                return false;
+            }
+            rest = from(rest, end);
+            expect = expect === "key" || expect === "first" ? "colon" : "end";
+        } else if (expect === "first" || expect === "key") {
+            return false;
+        } else if (ch === "{" || ch === "[") {
+            stack = (ch === "{" ? "}" : "]") + stack;
+            expect = ch === "{" ? "first" : "array";
+        } else {
+            let end: u32 = 0;
+            while (end < rest.length && !" \t\r\n,]}".includes(rest.charAt(end) ?? "")) {
+                end++;
+            }
+            if (!literal(upTo(rest, end))) {
+                return false;
+            }
+            rest = from(rest, end);
+            expect = "end";
+            continue;
+        }
+        rest = from(rest, 1);
+    }
+    return stack === "" && expect === "end";
+}

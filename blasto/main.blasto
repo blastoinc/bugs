@@ -1,3 +1,4 @@
+import { runnerDecision } from "./runner.blasto";
 import { extractAttachments, imageSource } from "./attachments.blasto";
 import { decodeText, readEvent } from "./event.blasto";
 import { parseSections } from "./parser.blasto";
@@ -32,6 +33,10 @@ function decide(json: string, expected: string): Decision {
 }
 
 function main(@stdin event: string, expected: string): void {
+    if (expected === "runner" || expected === "runner:force") {
+        console.log(JSON.stringify(runnerDecision(event, expected === "runner:force")));
+        return;
+    }
     console.log(JSON.stringify(decide(event, expected)));
 }
 
@@ -322,3 +327,26 @@ test(builds(eventWith("labeled", "open", "build-pr", "", "null")) === true);
 test(builds(labeled("build-pr", "bug")) === true);
 test(builds(labeled("build-pr", "feature-request,confirmed")) === true);
 test(builds(labeled("confirmed", "feature-request,build-pr")) === true);
+
+// Runner modes share the form readers but evaluate the current labels.
+test(runnerDecision(withBody("confirmed", "bug", bugBody()), false).branch === "blasto/issue-42-saving-a-draft");
+test(runnerDecision(withBody("confirmed", "bug", bugBody()), false).prompt.includes("severity: High") === true);
+test(runnerDecision(withBody("confirmed", "bug", bugBody()), false).prompt.includes("Attachments:\nhttps://example.test/error.png") === true);
+test(runnerDecision(withBody("confirmed", "feature-request", featureBody()), false).prompt.includes("acceptance criteria: - [ ]") === true);
+test(runnerDecision(labeled("build-pr", "bug"), false).kind === "build-pr");
+test(runnerDecision(labeled("bug", ""), false).outcome === "skip");
+test(runnerDecision(labeled("bug", ""), true).outcome === "run");
+test(["spam", "Invalid", "WONTFIX", "duplicate"].every(name => runnerDecision(labeled("confirmed", name), false).outcome === "skip") === true);
+test(runnerDecision(labeled("confirmed", "spam"), true).outcome === "run");
+test(runnerDecision('{"number":4,"state":"OPEN","title":"A","url":"https://example.test/4","labels":[{"name":"Confirmed"}]}', false).issue_url === "https://example.test/4");
+test(runnerDecision('{"number":4,"title":"A","labels":["bug"]}', false).outcome === "skip");
+test(runnerDecision('{"title":"A","kind":"bug","state":"CLOSED"}', false).outcome === "skip");
+test(runnerDecision('{"title":"A","kind":"unknown"}', false).outcome === "skip");
+test(runnerDecision('{"title":"A","labels":["Feature-Request"]}', false).kind === "feature-request");
+test(runnerDecision('{"title":" ../SAVE  @{$Draft}!!! ","kind":"bug"}', false).branch === "blasto/bug-save-draft");
+test(runnerDecision('{"title":"😀","kind":"bug"}', false).branch === "blasto/bug-report");
+test(runnerDecision('{"title":"A","kind":"feature-request","steps":["a","b"]}', false).prompt.includes("steps:\na\nb") === true);
+test(runnerDecision('{"title":"   "}', true).outcome === "error");
+test(runnerDecision('{"title":"A"', true).outcome === "error");
+test(['{"title":"A",}', '{"title":"A","x":bad}', '{"title":"A","x":[1,]}', '{"title":"A","x":01}'].every(input => runnerDecision(input, true).outcome === "error") === true);
+test(runnerDecision('{"title":"A","x":[null,true,false,-1.2e+3,{},[]]}', true).outcome === "run");
