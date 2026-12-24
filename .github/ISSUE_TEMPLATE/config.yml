@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Blasto documentation
+    url: https://blasto.dev
+    about: Find guides and answers to questions about using Blasto.
+  - name: Blasto language
+    url: https://github.com/blastoinc/blasto
+    about: Explore the language, examples, and contribution guide.

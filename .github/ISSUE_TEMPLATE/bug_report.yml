@@ -1,0 +1,79 @@
+name: Bug report
+description: Tell us what went wrong and how to reproduce it.
+labels: ["triage", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! This issue will be public. Remove passwords,
+        tokens, and personal information from the report and any attachments.
+  - type: dropdown
+    id: product
+    attributes:
+      label: Product / Repository
+      description: Choose Other if you are unsure, then name the product in your report.
+      options:
+        - blastoinc/core
+        - blastoinc/command-center
+        - blastoinc/admin
+        - blastoinc/bots
+        - blastoinc/pulse
+        - blastoinc/vibe
+        - blastoinc/website
+        - blastoinc/blasto
+        - blastoinc/sdks
+        - blastoinc/integrations
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: Choose the level that best describes the impact on your work.
+      options:
+        - Critical
+        - High
+        - Medium
+        - Low
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment / Version
+      description: Include the app version, operating system, and browser if relevant.
+    validations:
+      required: false
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction Steps
+      description: List the shortest steps that show the bug, starting from a known state.
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+      description: What happened instead? Include any error message you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Screenshots, Logs, or Attachments
+      description: Drag and drop images, paste URLs, or include a short log excerpt.
+    validations:
+      required: false

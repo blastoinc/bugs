@@ -1,0 +1,113 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "bugs",
+  "repo": "blastoinc/bugs",
+  "revision": 1,
+  "purpose": "Forward approved public GitHub issues as structured bug reports or feature requests.",
+  "runtime": ["GitHub Actions", "Node.js 22"],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": [
+      "Keep existing field names and types stable.",
+      "Preserve the full issue body when form answers are missing or edited."
+    ]
+  },
+  "invariants": [
+    {
+      "id": "new-label-only",
+      "severity": "must",
+      "rule": "Both the workflow and the script gate on issues.labeled. Only a newly added confirmed or build-pr label can trigger intake. Adding triage, bug, feature-request or any other label spends no intake tokens, even when an approval label is already present."
+    },
+    {
+      "id": "veto",
+      "severity": "must",
+      "rule": "Require an open issue. Any wontfix, duplicate, invalid or spam label blocks both routes. Compare label names case-insensitively."
+    },
+    {
+      "id": "single-route",
+      "severity": "must",
+      "rule": "Send at most one request per event. Stop before sending if the workflow and script disagree about the route or automatic build flag."
+    },
+    {
+      "id": "confirmed-bug",
+      "severity": "must",
+      "rule": "Use POST /api/intake/bugs only when confirmed is added and feature-request is absent or bug is present. An explicit bug wins when both type labels are present."
+    },
+    {
+      "id": "confirmed-feature",
+      "severity": "must",
+      "rule": "When confirmed is added to a feature-request without bug, use POST /api/intake/feature-requests with auto_build_pr false unless build-pr is already present."
+    },
+    {
+      "id": "build-pr",
+      "severity": "must",
+      "rule": "A newly added build-pr selects POST /api/intake/feature-requests with auto_build_pr true regardless of other type or approval labels. The open-state and veto checks still apply."
+    },
+    {
+      "id": "common-payload",
+      "severity": "must",
+      "rule": "Both JSON objects carry the integer issue_number, strings issue_url, title, body and target_repo, and an attachments array of URL strings. The body includes all supplied Markdown, logs and references. Read target_repo from Product / Repository or Target Repository / Product."
+    },
+    {
+      "id": "bug-payload",
+      "severity": "must",
+      "rule": "Bug reports add the strings severity (Critical, High, Medium or Low on the form), environment (Environment / Version), reproduction_steps, expected_behavior and actual_behavior."
+    },
+    {
+      "id": "feature-payload",
+      "severity": "must",
+      "rule": "Feature requests add the strings problem_statement, desired_outcome and acceptance_criteria plus the boolean auto_build_pr."
+    },
+    {
+      "id": "form-sections",
+      "severity": "must",
+      "rule": "Read level-three Markdown headings case-insensitively outside fenced code. Trim answers and preserve multiline text. Use empty strings for missing answers, _No response_ and an absent body."
+    },
+    {
+      "id": "images",
+      "severity": "must",
+      "rule": "Collect HTTPS image URLs from Markdown ![alt](url) and HTML img src attributes anywhere in the body. Deduplicate parsed URLs in first-seen order. Ignore bare links, invalid URLs, relative paths and all other schemes including http, data and javascript. Never download images."
+    },
+    {
+      "id": "configuration",
+      "severity": "must",
+      "rule": "If BLASTO_CORE_URL or BLASTO_INTAKE_TOKEN is missing or blank, emit a notice and exit successfully without sending anything."
+    },
+    {
+      "id": "transport",
+      "severity": "must",
+      "rule": "Send application/json with Bearer authorization and X-Blasto-Source set to github-blastoinc-bugs. Use a 15 second timeout. Reject redirects, network failures and non-2xx responses. Keep secrets, issue content and response bodies out of workflow logs."
+    }
+  ],
+  "provides": [],
+  "consumes": [
+    {
+      "service": "core",
+      "interface": "intake",
+      "api_version": "v1",
+      "required_capabilities": [],
+      "required_endpoints": [
+        {
+          "method": "POST",
+          "path": "/api/intake/bugs",
+          "required_request_fields": [
+            "issue_number", "issue_url", "title", "body", "target_repo", "attachments",
+            "severity", "environment", "reproduction_steps", "expected_behavior", "actual_behavior"
+          ]
+        },
+        {
+          "method": "POST",
+          "path": "/api/intake/feature-requests",
+          "required_request_fields": [
+            "issue_number", "issue_url", "title", "body", "target_repo", "attachments",
+            "problem_statement", "desired_outcome", "acceptance_criteria", "auto_build_pr"
+          ]
+        }
+      ],
+      "fallback_behavior": "Keep the GitHub issue intact. Skip when unconfigured and report delivery failures without retrying automatically."
+    }
+  ]
+}

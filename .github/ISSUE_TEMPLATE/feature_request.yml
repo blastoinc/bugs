@@ -1,0 +1,59 @@
+name: Feature request
+description: Describe a problem and the change that would help you.
+labels: ["triage", "feature-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing your idea! This issue will be public. Use examples
+        that are safe to share and remove private details from images.
+  - type: dropdown
+    id: product
+    attributes:
+      label: Target Repository / Product
+      description: Choose Other if you are unsure, then name the product in your request.
+      options:
+        - blastoinc/core
+        - blastoinc/command-center
+        - blastoinc/admin
+        - blastoinc/bots
+        - blastoinc/pulse
+        - blastoinc/vibe
+        - blastoinc/website
+        - blastoinc/blasto
+        - blastoinc/sdks
+        - blastoinc/integrations
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: In plain English, what are you trying to do and what gets in your way?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired Outcome
+      description: What should you be able to do after this change?
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance Criteria
+      description: List specific things you could check to know the feature works.
+      placeholder: |
+        - [ ] I can ...
+        - [ ] When I ... I see ...
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: Mockups, Screenshots, or References
+      description: Paste or upload images, or link to examples that illustrate your idea.
+    validations:
+      required: false

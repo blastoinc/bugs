@@ -1,0 +1,44 @@
+name: Intake bridge
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  forward:
+    if: >-
+      github.event.issue.state == 'open' &&
+      (github.event.label.name == 'confirmed' || github.event.label.name == 'build-pr') &&
+      !contains(github.event.issue.labels.*.name, 'wontfix') &&
+      !contains(github.event.issue.labels.*.name, 'duplicate') &&
+      !contains(github.event.issue.labels.*.name, 'invalid') &&
+      !contains(github.event.issue.labels.*.name, 'spam')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Forward approved issue
+        env:
+          # The script independently computes the route and checks for agreement.
+          INTAKE_ROUTE: >-
+            ${{ github.event.label.name == 'confirmed' &&
+                (!contains(github.event.issue.labels.*.name, 'feature-request') ||
+                 contains(github.event.issue.labels.*.name, 'bug')) && 'bug' ||
+                (github.event.label.name == 'build-pr' ||
+                 contains(github.event.issue.labels.*.name, 'build-pr')) && 'build-pr' ||
+                'feature-request' }}
+          BLASTO_CORE_URL: ${{ secrets.BLASTO_CORE_URL }}
+          BLASTO_INTAKE_TOKEN: ${{ secrets.BLASTO_INTAKE_TOKEN }}
+        run: |
+          if [[ -z "$BLASTO_CORE_URL" || -z "$BLASTO_INTAKE_TOKEN" ]]; then
+            echo "::notice::Skipping intake. Configure both BLASTO_CORE_URL and BLASTO_INTAKE_TOKEN."
+            exit 0
+          fi
+          node scripts/intake_bridge.mjs

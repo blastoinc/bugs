@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test intake bridge
+        run: node --test tests/*.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install YAML parser
+        run: python3 -m pip install PyYAML==6.0.3
+      - name: Validate JSON, BlastoSpec and YAML and reject em dashes in all files
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          import yaml
+
+          for path in sorted(Path(".").rglob("*")):
+              if ".git" in path.parts or not path.is_file():
+                  continue
+              data = path.read_bytes()
+              if "\u2014".encode() in data:
+                  raise SystemExit(f"Em dash found in {path}")
+              suffix = path.suffix.lower()
+              if suffix in {".json", ".blastospec"}:
+                  print(f"Checking {path}")
+                  json.loads(data)
+              elif suffix in {".yml", ".yaml"}:
+                  print(f"Checking {path}")
+                  list(yaml.safe_load_all(data))
+          PY
