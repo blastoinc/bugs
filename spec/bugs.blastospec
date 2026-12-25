@@ -5,7 +5,7 @@
   "repo": "blastoinc/bugs",
   "revision": 3,
   "purpose": "Forward approved public GitHub issues or independently process reports with a standalone coding agent.",
-  "runtime": ["GitHub Actions", "Blasto 0.7.0 (.blasto compiled to WASI)", "Node.js 22 (WASI, file, process and HTTP host only)"],
+  "runtime": ["GitHub Actions", "Blasto 0.8.0 (.blasto compiled to WASI)", "Node.js 22 (WASI, file, process and HTTP host only)"],
   "compatibility": {
     "policy": "additive-only",
     "min_client_api_version": "v1",
@@ -106,7 +106,7 @@
       "uses": "blastoinc/bugs@main",
       "workflow": ".github/workflows/oss-runner.yml accepts workflow_call only",
       "inputs": ["agent-cmd", "verify-cmd", "open-pr", "force", "dry-run", "event-path", "working-directory", "install-blasto", "blasto-version"],
-      "defaults": "No commands, publication, force or preview. Use github.event_path and current directory. Install Blasto 0.7.0 by default and verify the release archive against SHA256SUMS."
+      "defaults": "No commands, publication, force or preview. Use github.event_path and current directory. Install Blasto 0.8.0 by default and verify the release archive against SHA256SUMS."
     }
   },
   "provides": [],

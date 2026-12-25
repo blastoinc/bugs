@@ -128,7 +128,7 @@ Actions logs show the decision and step names only. For live runs install your a
 
 For PR creation grant `contents: write` and `pull-requests: write` and enable Actions PR creation in repository settings. The action uses `GH_TOKEN` or the job token. Pin the action to a reviewed commit for privileged workflows.
 
-The action sets up Node 22 and installs Blasto on Linux x64 after checking the release archive against SHA256SUMS. Set `install-blasto: "false"` to use the bundled WASM without installing the compiler. The default `blasto-version` is `0.7.0`. Override `event-path` (default GitHub event file) or `working-directory` (default `.`) as needed. Paths are relative to the workspace. `force`, `open-pr` and `dry-run` default to `"false"`.
+The action sets up Node 22 and installs Blasto on Linux x64 after checking the release archive against SHA256SUMS. Set `install-blasto: "false"` to use the bundled WASM without installing the compiler. The default `blasto-version` is `0.8.0`. Override `event-path` (default GitHub event file) or `working-directory` (default `.`) as needed. Paths are relative to the workspace. `force`, `open-pr` and `dry-run` default to `"false"`.
 
 To reuse the whole job, replace the job's `runs-on` and `steps` with `uses: blastoinc/bugs/.github/workflows/oss-runner.yml@main` and pass the same inputs under `with` using YAML booleans. The optional workflow secret `agent-token` is available to your command as `AGENT_TOKEN`.
 
