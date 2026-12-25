@@ -154,6 +154,50 @@ test("a lone development URL still forwards, and both URLs receive the same payl
   ]);
 });
 
+test("both targets are attempted before a production delivery failure is reported", async () => {
+  const both = env(labeled("confirmed", ["bug"]), {
+    BLASTO_CORE_DEV_URL: "https://dev.example.test",
+    BLASTO_CORE_TARGET: "both",
+    INTAKE_ROUTE: "bug",
+  });
+  const expected = [
+    "https://intake.example.test/api/intake/bugs",
+    "https://dev.example.test/api/intake/bugs",
+  ];
+
+  const statusCalls = [];
+  await assert.rejects(runBridge({
+    env: both,
+    fetchImpl: async url => {
+      statusCalls.push(url);
+      return new Response("private", { status: url.startsWith("https://intake.example.test") ? 503 : 202 });
+    },
+  }), { message: "Intake returned HTTP 503." });
+  assert.deepEqual(statusCalls, expected);
+
+  const timeoutCalls = [];
+  await assert.rejects(runBridge({
+    env: both,
+    fetchImpl: async url => {
+      timeoutCalls.push(url);
+      if (url.startsWith("https://intake.example.test")) throw new DOMException("private", "TimeoutError");
+      return new Response(null, { status: 202 });
+    },
+  }), { message: "Intake request timed out." });
+  assert.deepEqual(timeoutCalls, expected);
+
+  const networkCalls = [];
+  await assert.rejects(runBridge({
+    env: both,
+    fetchImpl: async url => {
+      networkCalls.push(url);
+      if (url.startsWith("https://intake.example.test")) throw new Error("private");
+      return new Response(null, { status: 202 });
+    },
+  }), { message: "Intake request failed." });
+  assert.deepEqual(networkCalls, expected);
+});
+
 test("the command prints workflow messages and sets the exit code", () => {
   const script = fileURLToPath(new URL("../scripts/intake_bridge.mjs", import.meta.url));
   const run = env => spawnSync(process.execPath, [script], { env, encoding: "utf8" });

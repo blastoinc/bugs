@@ -44,6 +44,7 @@ export async function runBridge({ env = process.env, fetchImpl = fetch } = {}) {
   if (outcome === "skip") return message;
   if (outcome !== "send") throw new Error(message);
 
+  let failure = "";
   for (const base of targets ?? []) {
     const signal = AbortSignal.timeout(timeoutMs);
     const bearer = base === prod.replace(/\/+$/, "") || !devToken ? token : devToken;
@@ -63,11 +64,16 @@ export async function runBridge({ env = process.env, fetchImpl = fetch } = {}) {
       await response.body?.cancel();
     } catch (error) {
       // Do not echo secrets, issue content, or remote error details into public logs.
-      if (signal.aborted || error.name === "TimeoutError") throw new Error("Intake request timed out.");
-      throw new Error("Intake request failed.");
+      if (!failure) {
+        failure = signal.aborted || error.name === "TimeoutError"
+          ? "Intake request timed out."
+          : "Intake request failed.";
+      }
+      continue;
     }
-    if (!response.ok) throw new Error("Intake returned HTTP " + response.status + ".");
+    if (!response.ok && !failure) failure = "Intake returned HTTP " + response.status + ".";
   }
+  if (failure) throw new Error(failure);
   return "Issue forwarded to intake.";
 }
 

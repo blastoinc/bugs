@@ -227,6 +227,10 @@ test(kinds("[notes](https://example.test/notes.pdf) ![shot](https://example.test
 test(kinds("[file](https://github.com/user-attachments/files/1/report.pdf)") === "link:https://github.com/user-attachments/files/1/report.pdf");
 test(kinds("![draft](https://example.test/draft.png) [draft](https://example.test/draft.png)") === "image:https://example.test/draft.png");
 test(kinds("[later](https://example.test/later.png)") === "image:https://example.test/later.png");
+test(kinds("[<img src=\"https://example.test/shot.png\">](https://example.test/page)") === "image:https://example.test/shot.png link:https://example.test/page");
+test(kinds("[![shot](https://github.com/user-attachments/assets/abc)](https://example.test/page)") === "image:https://github.com/user-attachments/assets/abc link:https://example.test/page");
+test(kinds("[see <img src=\"https://example.test/nested.png\">](https://example.test/page)") === "image:https://example.test/nested.png link:https://example.test/page");
+test(kinds("[shot](https://example.test/page) ![later](https://example.test/later.png)") === "link:https://example.test/page image:https://example.test/later.png");
 test(imageSource("data-src=\"https://example.test/lazy\" alt=\"a src='https://example.test/alt'\"") === "");
 test(imageSource("alt=\"src=x\" hidden src = \"real\" src=\"second\"") === "real");
 test(imageSource("src alt='x'") === "");

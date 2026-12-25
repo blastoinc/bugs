@@ -148,13 +148,63 @@ export function linkKind(url: string): string {
     return images.some(ext => path.endsWith(ext)) ? "image" : "link";
 }
 
+/// Read the destination of a Markdown link after its closing ]( mark.
+export function linkAddress(text: string): ImageMatch {
+    if (!text.startsWith("](")) {
+        return noImage();
+    }
+    return markdownImage("x" + text);
+}
+
+/// Say whether a Markdown link label holds an image before the link destination.
+export function linkHoldsImage(inner: string): boolean {
+    if (inner.startsWith("![")) {
+        return true;
+    }
+    const markdown = inner.indexOf("![") ?? inner.length;
+    const html = inner.toLowerCase().indexOf("<img") ?? inner.length;
+    const image = markdown < html ? markdown : html;
+    const dest = inner.indexOf("](") ?? inner.length;
+    return image < dest;
+}
+
 /// Collect HTTPS Markdown and HTML images plus Markdown file links once each, in document order.
 export function extractAttachments(body: string): Attachments {
     const urls: string[] = [];
     const items: Attachment[] = [];
     const seen = new Set<string>();
     let rest = body;
+    let inLink = false;
     while (true) {
+        if (inLink) {
+            const dest = rest.indexOf("](") ?? rest.length;
+            const markdown = rest.indexOf("![") ?? rest.length;
+            const html = rest.toLowerCase().indexOf("<img") ?? rest.length;
+            if (markdown >= dest && html >= dest) {
+                if (dest === rest.length) {
+                    inLink = false;
+                } else {
+                    rest = from(rest, dest);
+                    const found = linkAddress(rest);
+                    rest = found.matched ? found.rest : from(rest, 1);
+                    inLink = false;
+                    const url = httpsUrl(found.source.replaceAll("&amp;", "&"));
+                    const kind = linkKind(url);
+                    if (url !== "" && !seen.has(url)) {
+                        seen.add(url);
+                        urls.push(url);
+                        items.push({ url: url, kind: kind });
+                    } else if (url !== "" && kind === "image") {
+                        for (let i: u32 = 0; i < items.length; i++) {
+                            if (items[i].url === url) {
+                                items[i] = { url: url, kind: "image" };
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
+        }
         const markdown = rest.indexOf("![") ?? rest.length;
         const html = rest.toLowerCase().indexOf("<img") ?? rest.length;
         const link = nextLink(rest);
@@ -175,6 +225,11 @@ export function extractAttachments(body: string): Attachments {
             url = httpsUrl(image.source.replaceAll("&amp;", "&"));
         } else {
             const text = from(rest, link + 1);
+            if (linkHoldsImage(text)) {
+                inLink = true;
+                rest = text;
+                continue;
+            }
             const found = markdownLink(text);
             rest = found.matched ? found.rest : text;
             url = httpsUrl(found.source.replaceAll("&amp;", "&"));

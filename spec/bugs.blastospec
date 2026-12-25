@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "bugs",
   "repo": "blastoinc/bugs",
-  "revision": 4,
+  "revision": 5,
   "purpose": "Forward approved public GitHub issues or independently process reports with a standalone coding agent.",
   "runtime": ["GitHub Actions", "Blasto 0.8.0 (.blasto compiled to WASI)", "Node.js 22 (WASI, file, process and HTTP host only)"],
   "compatibility": {
@@ -74,7 +74,7 @@
     {
       "id": "images",
       "severity": "must",
-      "rule": "Collect HTTPS image URLs from Markdown ![alt](url) and HTML img src attributes anywhere in the body, and HTTPS Markdown file or reference links [text](url). Deduplicate parsed URLs in first-seen order. Mark embedded images and image file extensions as kind image. Mark other Markdown file links as kind link. If the same URL appears as both, keep kind image. Accept ASCII domain names, including xn-- names, and plain dotted IPv4 addresses as hosts. Ignore bare links, invalid URLs, relative paths and all other schemes including http, data and javascript. Never download attachments."
+      "rule": "Collect HTTPS image URLs from Markdown ![alt](url) and HTML img src attributes anywhere in the body, including inside Markdown link labels, and HTTPS Markdown file or reference links [text](url). Deduplicate parsed URLs in first-seen order. Mark embedded images and image file extensions as kind image. Mark other Markdown file links as kind link. If the same URL appears as both, keep kind image. Accept ASCII domain names, including xn-- names, and plain dotted IPv4 addresses as hosts. Ignore bare links, invalid URLs, relative paths and all other schemes including http, data and javascript. Never download attachments."
     },
     {
       "id": "configuration",
@@ -84,7 +84,7 @@
     {
       "id": "transport",
       "severity": "must",
-      "rule": "Send application/json with Bearer authorization and X-Blasto-Source set to github-blastoinc-bugs. Use a 15 second timeout. Reject redirects, network failures and non-2xx responses. Keep secrets, issue content and response bodies out of workflow logs."
+      "rule": "Send application/json with Bearer authorization and X-Blasto-Source set to github-blastoinc-bugs. Use a 15 second timeout. When more than one Core target is selected, attempt every target. Record the first redirect, network failure, timeout or non-2xx response, still send to the remaining targets, then report that failure. Keep secrets, issue content and response bodies out of workflow logs."
     }
   ],
   "standalone_runner": {
