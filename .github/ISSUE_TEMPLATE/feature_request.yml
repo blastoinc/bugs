@@ -23,6 +23,7 @@ body:
         - blastoinc/blasto
         - blastoinc/sdks
         - blastoinc/integrations
+        - blastoinc/os
         - Other
     validations:
       required: true
