@@ -29,7 +29,7 @@ export async function decideRunner(path, force = false) {
       files.push(openSync(name, mode));
     }
     const [stdin, stdout, stderr] = files;
-    const wasi = new WASI({ version: "preview1", args: ["bugs", force ? "runner:force" : "runner"],
+    const wasi = new WASI({ version: "preview1", args: ["bugs", force ? "runner:force" : "runner", "", "", ""],
       stdin, stdout, stderr });
     const { instance } = await WebAssembly.instantiate(readFileSync(program), wasi.getImportObject());
     if (wasi.start(instance) !== 0) throw new Error();

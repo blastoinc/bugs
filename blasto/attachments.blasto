@@ -1,9 +1,12 @@
 import { before, from, isSpace, skipSpaces, upTo } from "./text.blasto";
 import { httpsUrl } from "./url.blasto";
 
-export interface Attachments { urls: string[]; }
+/// One normalized intake attachment. Images keep kind image. Other HTTPS file links use kind link.
+export interface Attachment { url: string; kind: string; }
 
-/// One image found at the start of some text, with the text that follows it.
+export interface Attachments { urls: string[]; items: Attachment[]; }
+
+/// One image or file link found at the start of some text, with the text that follows it.
 export interface ImageMatch { matched: boolean; source: string; rest: string; }
 
 export function noImage(): ImageMatch {
@@ -34,7 +37,7 @@ export function addressLength(text: string): u32 {
     return end;
 }
 
-/// Read alt](address "title") after the opening ![ marks.
+/// Read alt](address "title") after the opening [ or ![ marks.
 export function markdownImage(text: string): ImageMatch {
     const alt = before(text, "]");
     const target = from(text, alt.length);
@@ -65,6 +68,41 @@ export function markdownImage(text: string): ImageMatch {
         return noImage();
     }
     return { matched: true, source: source, rest: from(rest, 1) };
+}
+
+/// Find the closing ] of a Markdown link label. Nested brackets and backslash escapes stay inside the label.
+export function labelEnd(text: string): u32 {
+    let depth: u32 = 0;
+    let i: u32 = 0;
+    while (i < text.length) {
+        const character = text.charAt(i) ?? "";
+        if (character === "\\") {
+            i += 2;
+            continue;
+        }
+        if (character === "\n") {
+            return text.length;
+        }
+        if (character === "[") {
+            depth++;
+        } else if (character === "]") {
+            if (depth === 0) {
+                return i;
+            }
+            depth--;
+        }
+        i++;
+    }
+    return text.length;
+}
+
+/// Read a Markdown file or reference link after the opening [ mark.
+export function markdownLink(text: string): ImageMatch {
+    const end = labelEnd(text);
+    if (end === text.length) {
+        return noImage();
+    }
+    return markdownImage("x" + from(text, end));
 }
 
 /// Read src from the attributes of an img tag.
@@ -116,25 +154,128 @@ export function htmlImage(text: string): ImageMatch {
     return { matched: true, source: imageSource(attributes), rest: from(text, attributes.length + 1) };
 }
 
-/// Collect the HTTPS addresses of Markdown and HTML images once each, in document order.
+/// Find the next Markdown [ that is not the second character of an image mark.
+export function nextLink(text: string): u32 {
+    let start: u32 = 0;
+    while (start < text.length) {
+        const found = from(text, start).indexOf("[") ?? text.length;
+        if (found === text.length) {
+            return text.length;
+        }
+        const at = start + found;
+        if (at === 0 || (text.charAt(at - 1) ?? "") !== "!") {
+            return at;
+        }
+        start = at + 1;
+    }
+    return text.length;
+}
+
+/// Classify a Markdown file link. Image extensions stay images so older reports keep working.
+export function linkKind(url: string): string {
+    const path = before(before(url, "?"), "#").toLowerCase();
+    const images: string[] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"];
+    return images.some(ext => path.endsWith(ext)) ? "image" : "link";
+}
+
+/// Read the destination of a Markdown link after its closing ]( mark.
+export function linkAddress(text: string): ImageMatch {
+    if (!text.startsWith("](")) {
+        return noImage();
+    }
+    return markdownImage("x" + text);
+}
+
+/// Say whether a Markdown link label holds an image before the link destination.
+export function linkHoldsImage(inner: string): boolean {
+    if (inner.startsWith("![")) {
+        return true;
+    }
+    const markdown = inner.indexOf("![") ?? inner.length;
+    const html = inner.toLowerCase().indexOf("<img") ?? inner.length;
+    const image = markdown < html ? markdown : html;
+    const dest = inner.indexOf("](") ?? inner.length;
+    return image < dest;
+}
+
+/// Collect HTTPS Markdown and HTML images plus Markdown file links once each, in document order.
 export function extractAttachments(body: string): Attachments {
     const urls: string[] = [];
+    const items: Attachment[] = [];
     const seen = new Set<string>();
     let rest = body;
+    let inLink = false;
     while (true) {
+        if (inLink) {
+            const dest = rest.indexOf("](") ?? rest.length;
+            const markdown = rest.indexOf("![") ?? rest.length;
+            const html = rest.toLowerCase().indexOf("<img") ?? rest.length;
+            if (markdown >= dest && html >= dest) {
+                if (dest === rest.length) {
+                    inLink = false;
+                } else {
+                    rest = from(rest, dest);
+                    const found = linkAddress(rest);
+                    rest = found.matched ? found.rest : from(rest, 1);
+                    inLink = false;
+                    const url = httpsUrl(found.source.replaceAll("&amp;", "&"));
+                    const kind = linkKind(url);
+                    if (url !== "" && !seen.has(url)) {
+                        seen.add(url);
+                        urls.push(url);
+                        items.push({ url: url, kind: kind });
+                    } else if (url !== "" && kind === "image") {
+                        for (let i: u32 = 0; i < items.length; i++) {
+                            if (items[i].url === url) {
+                                items[i] = { url: url, kind: "image" };
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
+        }
         const markdown = rest.indexOf("![") ?? rest.length;
         const html = rest.toLowerCase().indexOf("<img") ?? rest.length;
-        if (markdown === html) {
+        const link = nextLink(rest);
+        if (markdown === rest.length && html === rest.length && link === rest.length) {
             break;
         }
-        const text = markdown < html ? from(rest, markdown + 2) : from(rest, html + 4);
-        const image = markdown < html ? markdownImage(text) : htmlImage(text);
-        rest = image.matched ? image.rest : text;
-        const url = httpsUrl(image.source.replaceAll("&amp;", "&"));
+        let url = "";
+        let kind = "image";
+        if (markdown <= html && markdown <= link && markdown < rest.length) {
+            const text = from(rest, markdown + 2);
+            const image = markdownImage(text);
+            rest = image.matched ? image.rest : text;
+            url = httpsUrl(image.source.replaceAll("&amp;", "&"));
+        } else if (html <= link && html < rest.length) {
+            const text = from(rest, html + 4);
+            const image = htmlImage(text);
+            rest = image.matched ? image.rest : text;
+            url = httpsUrl(image.source.replaceAll("&amp;", "&"));
+        } else {
+            const text = from(rest, link + 1);
+            if (linkHoldsImage(text)) {
+                inLink = true;
+                rest = text;
+                continue;
+            }
+            const found = markdownLink(text);
+            rest = found.matched ? found.rest : text;
+            url = httpsUrl(found.source.replaceAll("&amp;", "&"));
+            kind = linkKind(url);
+        }
         if (url !== "" && !seen.has(url)) {
             seen.add(url);
             urls.push(url);
+            items.push({ url: url, kind: kind });
+        } else if (url !== "" && kind === "image") {
+            for (let i: u32 = 0; i < items.length; i++) {
+                if (items[i].url === url) {
+                    items[i] = { url: url, kind: "image" };
+                }
+            }
         }
     }
-    return { urls: urls };
+    return { urls: urls, items: items };
 }

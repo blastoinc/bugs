@@ -1,20 +1,21 @@
 import { runnerDecision } from "./runner.blasto";
-import { extractAttachments, imageSource } from "./attachments.blasto";
+import { Attachment, extractAttachments, imageSource } from "./attachments.blasto";
 import { decodeText, readEvent } from "./event.blasto";
 import { parseSections } from "./parser.blasto";
 import { BugReport, FeatureRequest, requestBody, requestPath } from "./request.blasto";
 import { routeEvent, routesAgree } from "./router.blasto";
+import { coreTargets } from "./targets.blasto";
 import { httpsUrl } from "./url.blasto";
 
 /// What the host does next. The outcome is send, skip or error.
-interface Decision { outcome: string; message: string; path: string; body: string; }
+interface Decision { outcome: string; message: string; path: string; body: string; targets: string[]; roles: string[]; }
 
 function stop(outcome: string, message: string): Decision {
-    return { outcome: outcome, message: message, path: "", body: "" };
+    return { outcome: outcome, message: message, path: "", body: "", targets: [], roles: [] };
 }
 
 /// Decide what to do with one GitHub event. Messages never repeat issue content.
-function decide(json: string, expected: string): Decision {
+function decide(json: string, expected: string, prod: string, dev: string, target: string): Decision {
     const event = readEvent(json);
     if (!event.readable) {
         return stop("error", "Unable to read the GitHub event from GITHUB_EVENT_PATH.");
@@ -29,15 +30,20 @@ function decide(json: string, expected: string): Decision {
     if (!event.has_details) {
         return stop("error", "The GitHub event is missing required issue details.");
     }
-    return { outcome: "send", message: "", path: requestPath(route), body: requestBody(event, route) };
+    const chosen = coreTargets(prod, dev, target);
+    const targets = chosen.urls;
+    if (targets.length === 0) {
+        return stop("skip", "Skipping intake. Configure BLASTO_CORE_URL or BLASTO_CORE_DEV_URL.");
+    }
+    return { outcome: "send", message: "", path: requestPath(route), body: requestBody(event, route), targets: targets, roles: chosen.roles };
 }
 
-function main(@stdin event: string, expected: string): void {
+function main(@stdin event: string, expected: string, prod: string, dev: string, target: string): void {
     if (expected === "runner" || expected === "runner:force") {
         console.log(JSON.stringify(runnerDecision(event, expected === "runner:force")));
         return;
     }
-    console.log(JSON.stringify(decide(event, expected)));
+    console.log(JSON.stringify(decide(event, expected, prod, dev, target)));
 }
 
 // Fixtures. Tests use made-up issues and never contact a server.
@@ -64,8 +70,12 @@ function routeOf(json: string): string {
     return routeEvent(readEvent(json));
 }
 
+function decideOn(json: string, expected: string): Decision {
+    return decide(json, expected, "https://intake.example.test", "", "");
+}
+
 function skips(json: string): boolean {
-    const decision = decide(json, "");
+    const decision = decideOn(json, "");
     return decision.outcome === "skip" && decision.message.startsWith("Skipping intake") && decision.path === "" && decision.body === "";
 }
 
@@ -79,6 +89,10 @@ function vetoed(added: string, existing: string): boolean {
 
 function images(body: string): string {
     return extractAttachments(body).urls.join(" ");
+}
+
+function kinds(body: string): string {
+    return extractAttachments(body).items.map(item => item.kind + ":" + item.url).join(" ");
 }
 
 function section(body: string, heading: string): string {
@@ -117,21 +131,21 @@ test(routeOf(labeled("BUILD-PR", "bug")) === "build-pr");
 test(routeOf('{"action":"labeled","label":{"name":"confirmed"},"issue":{"state":"open","labels":["feature-request","confirmed"]}}') === "feature-request");
 
 // A workflow route cannot bypass the independent decision.
-test(decide(labeled("confirmed", "bug"), "build-pr").outcome === "error");
-test(decide(labeled("confirmed", "bug"), "build-pr").message.endsWith("different routes.") === true);
-test(decide(labeled("confirmed", "bug"), "build-pr").body === "");
-test(decide(labeled("triage", ""), "build-pr").outcome === "skip");
-test(decide(labeled("confirmed", "bug"), "bug").outcome === "send");
-test(decide(labeled("confirmed", "bug"), "").outcome === "send");
-test(decide(labeled("confirmed", "feature-request"), "build-pr").outcome === "error");
-test(decide(labeled("confirmed", "feature-request,build-pr"), "feature-request").outcome === "error");
-test(decide(labeled("build-pr", "bug"), "bug").outcome === "error");
+test(decideOn(labeled("confirmed", "bug"), "build-pr").outcome === "error");
+test(decideOn(labeled("confirmed", "bug"), "build-pr").message.endsWith("different routes.") === true);
+test(decideOn(labeled("confirmed", "bug"), "build-pr").body === "");
+test(decideOn(labeled("triage", ""), "build-pr").outcome === "skip");
+test(decideOn(labeled("confirmed", "bug"), "bug").outcome === "send");
+test(decideOn(labeled("confirmed", "bug"), "").outcome === "send");
+test(decideOn(labeled("confirmed", "feature-request"), "build-pr").outcome === "error");
+test(decideOn(labeled("confirmed", "feature-request,build-pr"), "feature-request").outcome === "error");
+test(decideOn(labeled("build-pr", "bug"), "bug").outcome === "error");
 test(routeOf('{"action":"labeled","label":{"name":"\\u0063onfirmed"},"issue":{"state":"open","labels":[{"name":"confirmed"}]}}') === "bug");
 
 // Unreadable events and missing details stop before anything is sent.
-test(["", "{", "null", "{}}", '{"action":"labeled', '{"action":"labeled"} {}'].every(json => decide(json, "").outcome === "error") === true);
-test(["{}", "[]"].every(json => decide(json, "").outcome === "skip") === true);
-test(decide('{"action":"labeled","label":{"name":"confirmed"},"issue":{"state":"open","labels":[]}}', "").message.includes("missing required issue details") === true);
+test(["", "{", "null", "{}}", '{"action":"labeled', '{"action":"labeled"} {}'].every(json => decideOn(json, "").outcome === "error") === true);
+test(["{}", "[]"].every(json => decideOn(json, "").outcome === "skip") === true);
+test(decideOn('{"action":"labeled","label":{"name":"confirmed"},"issue":{"state":"open","labels":[]}}', "").message.includes("missing required issue details") === true);
 test(readEvent(' {\n "action" : "say \\"hi\\" \\\\" , "issue" : {"number": 7, "title":"\\u0041, }{"} } ').action === "say \"hi\" \\");
 test(readEvent('{"issue":{"number": 7, "title":"\\u0041, }{"}}').title === "A, }{");
 test(readEvent('{"issue":{"number": 7}}').number === 7);
@@ -201,7 +215,7 @@ test(images("É😀İ ![é](https://example.test/é) <IMG SRC='https://example.t
 test(images("![a](<https://example.test/a) ![b](https://example.test/b)") === "https://example.test/b");
 test(images("![a](//example.test/a) ![b](ftp://example.test/b) ![c](blob:https://example.test/c) <img src=''> <img>") === "");
 
-// Only valid HTTPS image sources are collected.
+// Markdown file links are kept. Bare links and invalid image sources stay out.
 test(images(`
     [link](https://example.test/page) https://example.test/not-embedded.png
     <img data-src="https://example.test/lazy" alt="a src='https://example.test/alt'">
@@ -209,7 +223,17 @@ test(images(`
     ![bad](javascript:alert(1)) ![data](data:image/svg+xml,xyz)
     ![insecure](http://example.test/pic) <img src="http://example.test/pic">
     ![relative](/pic) ![no host](https://) <img src="https://bad host/pic">
-`) === "");
+`) === "https://example.test/page");
+test(kinds("[notes](https://example.test/notes.pdf) ![shot](https://example.test/shot.png) [shot](https://example.test/shot.png)") === "link:https://example.test/notes.pdf image:https://example.test/shot.png");
+test(kinds("[file](https://github.com/user-attachments/files/1/report.pdf)") === "link:https://github.com/user-attachments/files/1/report.pdf");
+test(kinds("![draft](https://example.test/draft.png) [draft](https://example.test/draft.png)") === "image:https://example.test/draft.png");
+test(kinds("[later](https://example.test/later.png)") === "image:https://example.test/later.png");
+test(kinds("[<img src=\"https://example.test/shot.png\">](https://example.test/page)") === "image:https://example.test/shot.png link:https://example.test/page");
+test(kinds("[![shot](https://github.com/user-attachments/assets/abc)](https://example.test/page)") === "image:https://github.com/user-attachments/assets/abc link:https://example.test/page");
+test(kinds("[see <img src=\"https://example.test/nested.png\">](https://example.test/page)") === "image:https://example.test/nested.png link:https://example.test/page");
+test(kinds("[shot](https://example.test/page) ![later](https://example.test/later.png)") === "link:https://example.test/page image:https://example.test/later.png");
+test(kinds("[log [1].txt](https://example.test/log.txt)") === "link:https://example.test/log.txt");
+test(kinds("[log \\[1\\].txt](https://example.test/log.txt)") === "link:https://example.test/log.txt");
 test(imageSource("data-src=\"https://example.test/lazy\" alt=\"a src='https://example.test/alt'\"") === "");
 test(imageSource("alt=\"src=x\" hidden src = \"real\" src=\"second\"") === "real");
 test(imageSource("src alt='x'") === "");
@@ -238,7 +262,7 @@ function bugSent(): string {
         title: "Saving a draft",
         body: bugBody(),
         target_repo: "blastoinc/admin",
-        attachments: ["https://example.test/error.png", "https://example.test/details.png"],
+        attachments: [{ url: "https://example.test/error.png", kind: "image" }, { url: "https://example.test/details.png", kind: "image" }],
         severity: "High",
         environment: "Firefox on Linux",
         reproduction_steps: "1. Open the editor\n2. Save",
@@ -247,8 +271,8 @@ function bugSent(): string {
     };
     return JSON.stringify(report);
 }
-test(decide(withBody("confirmed", "triage,bug", bugBody()), "bug").path === "/api/intake/bugs");
-test(decide(withBody("confirmed", "triage,bug", bugBody()), "bug").body === bugSent());
+test(decideOn(withBody("confirmed", "triage,bug", bugBody()), "bug").path === "/api/intake/bugs");
+test(decideOn(withBody("confirmed", "triage,bug", bugBody()), "bug").body === bugSent());
 
 // Quotes, backslashes, controls and Unicode reach the payload unchanged.
 function awkward(): string {
@@ -257,7 +281,7 @@ function awkward(): string {
 function keepsText(added: string, existing: string): boolean {
     const body = "### Actual Behavior\n" + awkward() + "\n### Problem Statement\n" + awkward();
     const event = withBody(added, existing, body).replaceAll(JSON.stringify("Saving a draft"), JSON.stringify(awkward()));
-    const sent = decide(event, "").body;
+    const sent = decideOn(event, "").body;
     const answered = awkward().replaceAll("\r\n", "\n");
     if (existing === "bug") {
         if (const report: BugReport = JSON.parse(sent)) {
@@ -279,7 +303,7 @@ test(decodeText('"\\ud83d\\ude00\\/"') === "😀/");
 
 // Missing answers and an absent body become empty strings.
 function blankReport(body: string): boolean {
-    if (const report: BugReport = JSON.parse(decide(eventWith("labeled", "open", "confirmed", "", body), "bug").body)) {
+    if (const report: BugReport = JSON.parse(decideOn(eventWith("labeled", "open", "confirmed", "", body), "bug").body)) {
         return report.body === "" && report.target_repo === "" && report.attachments.length === 0 && report.severity === ""
             && report.environment === "" && report.reproduction_steps === "" && report.expected_behavior === "" && report.actual_behavior === "";
     } else {
@@ -302,7 +326,7 @@ function featureSent(): string {
         title: "Saving a draft",
         body: featureBody(),
         target_repo: "blastoinc/website",
-        attachments: ["https://example.test/draft.png"],
+        attachments: [{ url: "https://example.test/draft.png", kind: "image" }],
         problem_statement: "I lose my draft on refresh.",
         desired_outcome: "Restore my edits.",
         acceptance_criteria: "- [ ] Reload keeps text\n- [ ] Discard clears text",
@@ -311,7 +335,7 @@ function featureSent(): string {
     return JSON.stringify(request);
 }
 function builds(json: string): boolean {
-    const decision = decide(json, "build-pr");
+    const decision = decideOn(json, "build-pr");
     if (const request: FeatureRequest = JSON.parse(decision.body)) {
         return decision.outcome === "send" && decision.path === "/api/intake/feature-requests"
             && request.auto_build_pr && request.body === "" && request.attachments.length === 0;
@@ -319,8 +343,8 @@ function builds(json: string): boolean {
         return false;
     }
 }
-test(decide(withBody("confirmed", "triage,feature-request", featureBody()), "feature-request").path === "/api/intake/feature-requests");
-test(decide(withBody("confirmed", "triage,feature-request", featureBody()), "feature-request").body === featureSent());
+test(decideOn(withBody("confirmed", "triage,feature-request", featureBody()), "feature-request").path === "/api/intake/feature-requests");
+test(decideOn(withBody("confirmed", "triage,feature-request", featureBody()), "feature-request").body === featureSent());
 
 // build-pr alone or already present on a confirmed feature sets auto_build_pr.
 test(builds(eventWith("labeled", "open", "build-pr", "", "null")) === true);
@@ -350,3 +374,18 @@ test(runnerDecision('{"title":"   "}', true).outcome === "error");
 test(runnerDecision('{"title":"A"', true).outcome === "error");
 test(['{"title":"A",}', '{"title":"A","x":bad}', '{"title":"A","x":[1,]}', '{"title":"A","x":01}'].every(input => runnerDecision(input, true).outcome === "error") === true);
 test(runnerDecision('{"title":"A","x":[null,true,false,-1.2e+3,{},[]]}', true).outcome === "run");
+
+// Core targets keep a single URL working and can forward to prod, dev, or both.
+test(coreTargets("https://intake.example.test/", "", "").urls.join(" ") === "https://intake.example.test");
+test(coreTargets("", "https://dev.example.test/", "").urls.join(" ") === "https://dev.example.test");
+test(coreTargets("https://intake.example.test", "https://dev.example.test", "").urls.join(" ") === "https://intake.example.test https://dev.example.test");
+test(coreTargets("https://intake.example.test", "https://dev.example.test", "prod").urls.join(" ") === "https://intake.example.test");
+test(coreTargets("https://intake.example.test", "https://dev.example.test", "dev").urls.join(" ") === "https://dev.example.test");
+test(coreTargets("https://intake.example.test", "https://dev.example.test", "both").urls.join(" ") === "https://intake.example.test https://dev.example.test");
+test(coreTargets("https://intake.example.test", "https://intake.example.test/", "both").urls.join(" ") === "https://intake.example.test");
+test(coreTargets("https://intake.example.test", "https://intake.example.test/", "dev").roles.join(" ") === "dev");
+test(coreTargets("https://intake.example.test", "https://dev.example.test", "both").roles.join(" ") === "prod dev");
+test(coreTargets("", "https://dev.example.test/", "").roles.join(" ") === "dev");
+test(decide(labeled("confirmed", "bug"), "bug", "", "", "").outcome === "skip");
+test(decide(labeled("confirmed", "bug"), "bug", "https://intake.example.test", "https://dev.example.test", "both").targets.join(" ") === "https://intake.example.test https://dev.example.test");
+test(decide(labeled("confirmed", "bug"), "bug", "https://intake.example.test", "https://intake.example.test/", "dev").roles.join(" ") === "dev");

@@ -1,0 +1,34 @@
+import { tidy } from "./text.blasto";
+
+export interface CoreTargets { urls: string[]; roles: string[]; }
+
+/// Remove surrounding space and trailing slashes from a configured Core base URL.
+export function baseUrl(url: string): string {
+    let value = tidy(url);
+    while (value.endsWith("/")) {
+        value = value.stripSuffix("/");
+    }
+    return value;
+}
+
+/// Choose prod, dev, or both Core bases. Empty mode keeps a single configured URL working.
+/// When both URLs are set and mode is empty, forward to each distinct base.
+export function coreTargets(prod: string, dev: string, target: string): CoreTargets {
+    const prodUrl = baseUrl(prod);
+    const devUrl = baseUrl(dev);
+    const mode = tidy(target).toLowerCase();
+    const urls: string[] = [];
+    const roles: string[] = [];
+    const wantProd = mode === "" || mode === "prod" || mode === "production" || mode === "both";
+    const wantDev = mode === "dev" || mode === "development" || mode === "both"
+        || (mode === "" && (prodUrl === "" || devUrl !== ""));
+    if (wantProd && prodUrl !== "") {
+        urls.push(prodUrl);
+        roles.push("prod");
+    }
+    if (wantDev && devUrl !== "" && !urls.includes(devUrl)) {
+        urls.push(devUrl);
+        roles.push("dev");
+    }
+    return { urls: urls, roles: roles };
+}

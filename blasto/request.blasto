@@ -1,4 +1,4 @@
-import { extractAttachments } from "./attachments.blasto";
+import { Attachment, extractAttachments } from "./attachments.blasto";
 import { IssueEvent } from "./event.blasto";
 import { parseSections } from "./parser.blasto";
 
@@ -9,7 +9,7 @@ export interface BugReport {
     title: string;
     body: string;
     target_repo: string;
-    attachments: string[];
+    attachments: Attachment[];
     severity: string;
     environment: string;
     reproduction_steps: string;
@@ -24,7 +24,7 @@ export interface FeatureRequest {
     title: string;
     body: string;
     target_repo: string;
-    attachments: string[];
+    attachments: Attachment[];
     problem_statement: string;
     desired_outcome: string;
     acceptance_criteria: string;
@@ -48,7 +48,7 @@ export function requestBody(event: IssueEvent, route: string): string {
             title: event.title,
             body: event.body,
             target_repo: repository,
-            attachments: images.urls,
+            attachments: images.items,
             severity: sections.get("severity") ?? "",
             environment: sections.get("environment / version") ?? "",
             reproduction_steps: sections.get("reproduction steps") ?? "",
@@ -63,7 +63,7 @@ export function requestBody(event: IssueEvent, route: string): string {
         title: event.title,
         body: event.body,
         target_repo: repository,
-        attachments: images.urls,
+        attachments: images.items,
         problem_statement: sections.get("problem statement") ?? "",
         desired_outcome: sections.get("desired outcome") ?? "",
         acceptance_criteria: sections.get("acceptance criteria") ?? "",

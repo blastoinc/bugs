@@ -35,10 +35,13 @@ jobs:
                  contains(github.event.issue.labels.*.name, 'build-pr')) && 'build-pr' ||
                 'feature-request' }}
           BLASTO_CORE_URL: ${{ secrets.BLASTO_CORE_URL }}
+          BLASTO_CORE_DEV_URL: ${{ secrets.BLASTO_CORE_DEV_URL }}
+          BLASTO_CORE_TARGET: ${{ vars.BLASTO_CORE_TARGET }}
           BLASTO_INTAKE_TOKEN: ${{ secrets.BLASTO_INTAKE_TOKEN }}
+          BLASTO_INTAKE_DEV_TOKEN: ${{ secrets.BLASTO_INTAKE_DEV_TOKEN }}
         run: |
-          if [[ -z "$BLASTO_CORE_URL" || -z "$BLASTO_INTAKE_TOKEN" ]]; then
-            echo "::notice::Skipping intake. Configure both BLASTO_CORE_URL and BLASTO_INTAKE_TOKEN."
+          if [[ ( -z "$BLASTO_CORE_URL" && -z "$BLASTO_CORE_DEV_URL" ) || -z "$BLASTO_INTAKE_TOKEN" ]]; then
+            echo "::notice::Skipping intake. Configure BLASTO_CORE_URL or BLASTO_CORE_DEV_URL, and BLASTO_INTAKE_TOKEN."
             exit 0
           fi
           node scripts/intake_bridge.mjs
