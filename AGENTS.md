@@ -13,7 +13,7 @@
 
 ## Check and build
 
-Use Blasto 0.7.0 and Node 22. After changing any `.blasto` file, rebuild the program and its checksums, then commit them together.
+Use Blasto 0.8.0 and Node 22. After changing any `.blasto` file, rebuild the program and its checksums, then commit them together.
 
 ```sh
 blasto check blasto/main.blasto

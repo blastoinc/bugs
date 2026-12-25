@@ -25,7 +25,7 @@ on:
         default: true
       blasto-version:
         type: string
-        default: "0.7.0"
+        default: "0.8.0"
     secrets:
       agent-token:
         required: false
