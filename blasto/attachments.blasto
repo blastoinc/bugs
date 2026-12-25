@@ -70,9 +70,39 @@ export function markdownImage(text: string): ImageMatch {
     return { matched: true, source: source, rest: from(rest, 1) };
 }
 
+/// Find the closing ] of a Markdown link label. Nested brackets and backslash escapes stay inside the label.
+export function labelEnd(text: string): u32 {
+    let depth: u32 = 0;
+    let i: u32 = 0;
+    while (i < text.length) {
+        const character = text.charAt(i) ?? "";
+        if (character === "\\") {
+            i += 2;
+            continue;
+        }
+        if (character === "\n") {
+            return text.length;
+        }
+        if (character === "[") {
+            depth++;
+        } else if (character === "]") {
+            if (depth === 0) {
+                return i;
+            }
+            depth--;
+        }
+        i++;
+    }
+    return text.length;
+}
+
 /// Read a Markdown file or reference link after the opening [ mark.
 export function markdownLink(text: string): ImageMatch {
-    return markdownImage(text);
+    const end = labelEnd(text);
+    if (end === text.length) {
+        return noImage();
+    }
+    return markdownImage("x" + from(text, end));
 }
 
 /// Read src from the attributes of an img tag.

@@ -38,16 +38,16 @@ export async function runBridge({ env = process.env, fetchImpl = fetch } = {}) {
     return "Skipping intake. Configure BLASTO_CORE_URL or BLASTO_CORE_DEV_URL, and BLASTO_INTAKE_TOKEN.";
   }
 
-  const { outcome, message, path, body, targets } = await decide(
+  const { outcome, message, path, body, targets, roles } = await decide(
     env.GITHUB_EVENT_PATH, env.INTAKE_ROUTE ?? "", prod, dev, env.BLASTO_CORE_TARGET ?? "",
   );
   if (outcome === "skip") return message;
   if (outcome !== "send") throw new Error(message);
 
   let failure = "";
-  for (const base of targets ?? []) {
+  for (const [index, base] of (targets ?? []).entries()) {
     const signal = AbortSignal.timeout(timeoutMs);
-    const bearer = base === prod.replace(/\/+$/, "") || !devToken ? token : devToken;
+    const bearer = (roles ?? [])[index] === "dev" ? devToken : token;
     let response;
     try {
       response = await fetchImpl(base.replace(/\/+$/, "") + path, {

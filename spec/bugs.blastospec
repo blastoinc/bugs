@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "bugs",
   "repo": "blastoinc/bugs",
-  "revision": 5,
+  "revision": 6,
   "purpose": "Forward approved public GitHub issues or independently process reports with a standalone coding agent.",
   "runtime": ["GitHub Actions", "Blasto 0.8.0 (.blasto compiled to WASI)", "Node.js 22 (WASI, file, process and HTTP host only)"],
   "compatibility": {
@@ -74,12 +74,12 @@
     {
       "id": "images",
       "severity": "must",
-      "rule": "Collect HTTPS image URLs from Markdown ![alt](url) and HTML img src attributes anywhere in the body, including inside Markdown link labels, and HTTPS Markdown file or reference links [text](url). Deduplicate parsed URLs in first-seen order. Mark embedded images and image file extensions as kind image. Mark other Markdown file links as kind link. If the same URL appears as both, keep kind image. Accept ASCII domain names, including xn-- names, and plain dotted IPv4 addresses as hosts. Ignore bare links, invalid URLs, relative paths and all other schemes including http, data and javascript. Never download attachments."
+      "rule": "Collect HTTPS image URLs from Markdown ![alt](url) and HTML img src attributes anywhere in the body, including inside Markdown link labels, and HTTPS Markdown file or reference links [text](url). Match balanced brackets and backslash escapes when reading a file-link label. Deduplicate parsed URLs in first-seen order. Mark embedded images and image file extensions as kind image. Mark other Markdown file links as kind link. If the same URL appears as both, keep kind image. Accept ASCII domain names, including xn-- names, and plain dotted IPv4 addresses as hosts. Ignore bare links, invalid URLs, relative paths and all other schemes including http, data and javascript. Never download attachments."
     },
     {
       "id": "configuration",
       "severity": "must",
-      "rule": "If BLASTO_INTAKE_TOKEN is missing or blank, or both BLASTO_CORE_URL and BLASTO_CORE_DEV_URL are missing or blank, emit a notice and exit successfully without sending anything. BLASTO_CORE_URL is the production Core base. BLASTO_CORE_DEV_URL is optional. BLASTO_CORE_TARGET may be prod, dev or both. An empty target keeps a single configured URL working and forwards to every distinct configured URL when both are set. BLASTO_INTAKE_DEV_TOKEN is optional and falls back to BLASTO_INTAKE_TOKEN."
+      "rule": "If BLASTO_INTAKE_TOKEN is missing or blank, or both BLASTO_CORE_URL and BLASTO_CORE_DEV_URL are missing or blank, emit a notice and exit successfully without sending anything. BLASTO_CORE_URL is the production Core base. BLASTO_CORE_DEV_URL is optional. BLASTO_CORE_TARGET may be prod, dev or both. An empty target keeps a single configured URL working and forwards to every distinct configured URL when both are set. BLASTO_INTAKE_DEV_TOKEN is optional and falls back to BLASTO_INTAKE_TOKEN. A selected development target uses BLASTO_INTAKE_DEV_TOKEN when that token is set, including when the development base matches the production base."
     },
     {
       "id": "transport",

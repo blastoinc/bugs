@@ -198,6 +198,26 @@ test("both targets are attempted before a production delivery failure is reporte
   assert.deepEqual(networkCalls, expected);
 });
 
+test("a development target keeps the development token when both bases match", async () => {
+  const calls = [];
+  assert.match(await runBridge({
+    env: env(labeled("confirmed", ["bug"]), {
+      BLASTO_CORE_URL: "https://intake.example.test/",
+      BLASTO_CORE_DEV_URL: "https://intake.example.test",
+      BLASTO_CORE_TARGET: "dev",
+      BLASTO_INTAKE_DEV_TOKEN: "dev-only",
+      INTAKE_ROUTE: "bug",
+    }),
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      return new Response(null, { status: 202 });
+    },
+  }), /forwarded/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://intake.example.test/api/intake/bugs");
+  assert.equal(calls[0].options.headers.Authorization, "Bearer dev-only");
+});
+
 test("the command prints workflow messages and sets the exit code", () => {
   const script = fileURLToPath(new URL("../scripts/intake_bridge.mjs", import.meta.url));
   const run = env => spawnSync(process.execPath, [script], { env, encoding: "utf8" });

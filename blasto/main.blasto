@@ -8,10 +8,10 @@ import { coreTargets } from "./targets.blasto";
 import { httpsUrl } from "./url.blasto";
 
 /// What the host does next. The outcome is send, skip or error.
-interface Decision { outcome: string; message: string; path: string; body: string; targets: string[]; }
+interface Decision { outcome: string; message: string; path: string; body: string; targets: string[]; roles: string[]; }
 
 function stop(outcome: string, message: string): Decision {
-    return { outcome: outcome, message: message, path: "", body: "", targets: [] };
+    return { outcome: outcome, message: message, path: "", body: "", targets: [], roles: [] };
 }
 
 /// Decide what to do with one GitHub event. Messages never repeat issue content.
@@ -30,11 +30,12 @@ function decide(json: string, expected: string, prod: string, dev: string, targe
     if (!event.has_details) {
         return stop("error", "The GitHub event is missing required issue details.");
     }
-    const targets = coreTargets(prod, dev, target).urls;
+    const chosen = coreTargets(prod, dev, target);
+    const targets = chosen.urls;
     if (targets.length === 0) {
         return stop("skip", "Skipping intake. Configure BLASTO_CORE_URL or BLASTO_CORE_DEV_URL.");
     }
-    return { outcome: "send", message: "", path: requestPath(route), body: requestBody(event, route), targets: targets };
+    return { outcome: "send", message: "", path: requestPath(route), body: requestBody(event, route), targets: targets, roles: chosen.roles };
 }
 
 function main(@stdin event: string, expected: string, prod: string, dev: string, target: string): void {
@@ -231,6 +232,8 @@ test(kinds("[<img src=\"https://example.test/shot.png\">](https://example.test/p
 test(kinds("[![shot](https://github.com/user-attachments/assets/abc)](https://example.test/page)") === "image:https://github.com/user-attachments/assets/abc link:https://example.test/page");
 test(kinds("[see <img src=\"https://example.test/nested.png\">](https://example.test/page)") === "image:https://example.test/nested.png link:https://example.test/page");
 test(kinds("[shot](https://example.test/page) ![later](https://example.test/later.png)") === "link:https://example.test/page image:https://example.test/later.png");
+test(kinds("[log [1].txt](https://example.test/log.txt)") === "link:https://example.test/log.txt");
+test(kinds("[log \\[1\\].txt](https://example.test/log.txt)") === "link:https://example.test/log.txt");
 test(imageSource("data-src=\"https://example.test/lazy\" alt=\"a src='https://example.test/alt'\"") === "");
 test(imageSource("alt=\"src=x\" hidden src = \"real\" src=\"second\"") === "real");
 test(imageSource("src alt='x'") === "");
@@ -380,5 +383,9 @@ test(coreTargets("https://intake.example.test", "https://dev.example.test", "pro
 test(coreTargets("https://intake.example.test", "https://dev.example.test", "dev").urls.join(" ") === "https://dev.example.test");
 test(coreTargets("https://intake.example.test", "https://dev.example.test", "both").urls.join(" ") === "https://intake.example.test https://dev.example.test");
 test(coreTargets("https://intake.example.test", "https://intake.example.test/", "both").urls.join(" ") === "https://intake.example.test");
+test(coreTargets("https://intake.example.test", "https://intake.example.test/", "dev").roles.join(" ") === "dev");
+test(coreTargets("https://intake.example.test", "https://dev.example.test", "both").roles.join(" ") === "prod dev");
+test(coreTargets("", "https://dev.example.test/", "").roles.join(" ") === "dev");
 test(decide(labeled("confirmed", "bug"), "bug", "", "", "").outcome === "skip");
 test(decide(labeled("confirmed", "bug"), "bug", "https://intake.example.test", "https://dev.example.test", "both").targets.join(" ") === "https://intake.example.test https://dev.example.test");
+test(decide(labeled("confirmed", "bug"), "bug", "https://intake.example.test", "https://intake.example.test/", "dev").roles.join(" ") === "dev");
