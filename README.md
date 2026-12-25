@@ -134,4 +134,4 @@ To reuse the whole job, replace the job's `runs-on` and `steps` with `uses: blas
 
 ## Tracker intake bridge
 
-This tracker's existing intake workflow separately forwards approved label events when configured with `BLASTO_CORE_URL` and `BLASTO_INTAKE_TOKEN`. It skips delivery when either is missing. The standalone runner and action require neither setting.
+This tracker's existing intake workflow separately forwards approved label events when configured with `BLASTO_INTAKE_TOKEN` and `BLASTO_CORE_URL` or optional `BLASTO_CORE_DEV_URL`. Set `BLASTO_CORE_TARGET` to `prod`, `dev` or `both` when both bases are present. It skips delivery when the token is missing or neither Core URL is set. The standalone runner and action require neither setting.

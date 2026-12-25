@@ -70,7 +70,7 @@ for (const [label, existing, route, path, expected] of [
     assert.deepEqual(Object.keys(payload).sort(), [...endpoint.required_request_fields].sort());
     assert.equal(payload.issue_number, 42);
     assert.equal(payload.body, body);
-    assert.deepEqual(payload.attachments, ["https://example.test/a.png"]);
+    assert.deepEqual(payload.attachments, [{ url: "https://example.test/a.png", kind: "image" }]);
     for (const [field, value] of Object.entries(expected)) assert.equal(payload[field], value);
   });
 }
@@ -91,7 +91,7 @@ test("missing or blank configuration returns a notice before reading an event", 
     { ...config, BLASTO_INTAKE_TOKEN: "  " },
   ]) {
     const message = await runBridge({ env: missing, fetchImpl: assert.fail });
-    assert.match(message, /Skipping intake.*BLASTO_CORE_URL.*BLASTO_INTAKE_TOKEN/);
+    assert.match(message, /Skipping intake.*BLASTO_CORE_URL.*BLASTO_CORE_DEV_URL.*BLASTO_INTAKE_TOKEN/);
   }
 });
 
@@ -118,6 +118,40 @@ test("HTTP errors, timeouts and network failures do not leak response or request
     { message: "Intake request timed out." });
   await assert.rejects(send(() => { throw new Error("private"); }),
     { message: "Intake request failed." });
+});
+
+test("a lone development URL still forwards, and both URLs receive the same payload", async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options });
+    return new Response(null, { status: 202 });
+  };
+  assert.match(await runBridge({
+    env: env(labeled("confirmed", ["bug"]), {
+      BLASTO_CORE_URL: "",
+      BLASTO_CORE_DEV_URL: "https://dev.example.test/",
+      INTAKE_ROUTE: "bug",
+    }),
+    fetchImpl,
+  }), /forwarded/);
+  assert.deepEqual(calls.map(call => call.url), ["https://dev.example.test/api/intake/bugs"]);
+
+  calls.length = 0;
+  assert.match(await runBridge({
+    env: env(labeled("confirmed", ["feature-request"]), {
+      BLASTO_CORE_DEV_URL: "https://dev.example.test",
+      BLASTO_CORE_TARGET: "both",
+      INTAKE_ROUTE: "feature-request",
+    }),
+    fetchImpl,
+  }), /forwarded/);
+  assert.deepEqual(calls.map(call => call.url), [
+    "https://intake.example.test/api/intake/feature-requests",
+    "https://dev.example.test/api/intake/feature-requests",
+  ]);
+  assert.deepEqual(JSON.parse(calls[0].options.body).attachments, [
+    { url: "https://example.test/a.png", kind: "image" },
+  ]);
 });
 
 test("the command prints workflow messages and sets the exit code", () => {
