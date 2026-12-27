@@ -1,21 +1,25 @@
 name: Intake bridge
 
 on:
-  issues:
-    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Number of the approved issue
+        required: true
+        type: string
+      label:
+        description: Approval label on that issue
+        required: true
+        type: choice
+        options: [confirmed, build-pr]
 
 permissions:
   contents: read
+  issues: read
 
 jobs:
   forward:
-    if: >-
-      github.event.issue.state == 'open' &&
-      (github.event.label.name == 'confirmed' || github.event.label.name == 'build-pr') &&
-      !contains(github.event.issue.labels.*.name, 'wontfix') &&
-      !contains(github.event.issue.labels.*.name, 'duplicate') &&
-      !contains(github.event.issue.labels.*.name, 'invalid') &&
-      !contains(github.event.issue.labels.*.name, 'spam')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,16 +28,33 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Read the approved issue
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ inputs.issue_number }}
+          LABEL: ${{ inputs.label }}
+        run: |
+          [[ "$NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo '::error::Give an issue number.'; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER" > "$RUNNER_TEMP/issue.json"
+          if ! jq -e --arg label "$LABEL" '[.labels[].name | ascii_downcase] as $names
+              | .state == "open" and (.pull_request | not) and ($names | index($label))
+              and ($names - ["wontfix","duplicate","invalid","spam"] == $names)' "$RUNNER_TEMP/issue.json" > /dev/null; then
+            echo '::notice::Skipping intake. The issue is not open and approved.'
+            exit 0
+          fi
+          jq --arg label "$LABEL" '{action: "labeled", label: {name: $label}, issue: .}' \
+            "$RUNNER_TEMP/issue.json" > "$RUNNER_TEMP/event.json"
+          route=$(jq -r --arg label "$LABEL" '[.labels[].name | ascii_downcase] as $names
+              | if $label == "confirmed" and (($names | index("feature-request") | not) or ($names | index("bug"))) then "bug"
+                elif $label == "build-pr" or ($names | index("build-pr")) then "build-pr"
+                else "feature-request" end' "$RUNNER_TEMP/issue.json")
+          echo "route=$route" >> "$GITHUB_OUTPUT"
       - name: Forward approved issue
+        if: steps.issue.outputs.route != ''
         env:
           # The script independently computes the route and checks for agreement.
-          INTAKE_ROUTE: >-
-            ${{ github.event.label.name == 'confirmed' &&
-                (!contains(github.event.issue.labels.*.name, 'feature-request') ||
-                 contains(github.event.issue.labels.*.name, 'bug')) && 'bug' ||
-                (github.event.label.name == 'build-pr' ||
-                 contains(github.event.issue.labels.*.name, 'build-pr')) && 'build-pr' ||
-                'feature-request' }}
+          INTAKE_ROUTE: ${{ steps.issue.outputs.route }}
           BLASTO_CORE_URL: ${{ secrets.BLASTO_CORE_URL }}
           BLASTO_CORE_DEV_URL: ${{ secrets.BLASTO_CORE_DEV_URL }}
           BLASTO_CORE_TARGET: ${{ vars.BLASTO_CORE_TARGET }}
@@ -44,4 +65,4 @@ jobs:
             echo "::notice::Skipping intake. Configure BLASTO_CORE_URL or BLASTO_CORE_DEV_URL, and BLASTO_INTAKE_TOKEN."
             exit 0
           fi
-          node scripts/intake_bridge.mjs
+          GITHUB_EVENT_PATH="$RUNNER_TEMP/event.json" node scripts/intake_bridge.mjs

@@ -24,7 +24,7 @@
     {
       "id": "new-label-only",
       "severity": "must",
-      "rule": "For bridge requests, both the workflow and the Blasto program gate on issues.labeled. Only a newly added confirmed or build-pr label can trigger intake. Adding triage, bug, feature-request or any other label spends no intake tokens, even when an approval label is already present."
+      "rule": "For bridge requests, a person starts the workflow on main with an issue number and an approval label that is already on the open issue. It passes the Blasto program an issues.labeled event, and only confirmed or build-pr can trigger intake. Adding triage, bug, feature-request or any other label spends no intake tokens, even when an approval label is already present."
     },
     {
       "id": "veto",
