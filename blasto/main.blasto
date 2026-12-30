@@ -250,7 +250,7 @@ test(["https://café.test/", "https://[::1]/", "https://127.1/", "https://0x7f.0
 
 // A confirmed bug sends the structured report and images.
 function bugBody(): string {
-    return "### Product / Repository\n\nblastoinc/admin\n\n### Severity\n\nHigh\n\n### Environment / Version\n\nFirefox on Linux\n\n"
+    return "### Product / Repository\n\nblastoinc/pulse\n\n### Severity\n\nHigh\n\n### Environment / Version\n\nFirefox on Linux\n\n"
         + "### Reproduction Steps\n\n1. Open the editor\n2. Save\n\n### Expected Behavior\n\nDraft saved\n\n"
         + "### Actual Behavior\n\nError ![error](https://example.test/error.png)\n\n"
         + "### Screenshots, Logs, or Attachments\n\n<img src=\"https://example.test/details.png\">";
@@ -261,7 +261,7 @@ function bugSent(): string {
         issue_url: "https://github.com/blastoinc/bugs/issues/42",
         title: "Saving a draft",
         body: bugBody(),
-        target_repo: "blastoinc/admin",
+        target_repo: "blastoinc/pulse",
         attachments: [{ url: "https://example.test/error.png", kind: "image" }, { url: "https://example.test/details.png", kind: "image" }],
         severity: "High",
         environment: "Firefox on Linux",
