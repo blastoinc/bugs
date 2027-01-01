@@ -15,7 +15,6 @@ body:
       options:
         - blastoinc/core
         - blastoinc/command-center
-        - blastoinc/admin
         - blastoinc/bots
         - blastoinc/pulse
         - blastoinc/vibe

@@ -8,7 +8,7 @@
 - Keep both the workflow and Blasto program gates in place.
 - Keep `spec/bugs.blastospec` valid and the `blastospec-coverage` CI green.
 - Never use em dashes in any file.
-- Never say Blasto Node is free anywhere.
+- Every Blasto product is free, including Blasto Node. Say so when cost comes up.
 - This repository is public. Never disclose internal architecture, secrets, or private user data in files, logs, issues, or pull requests.
 
 ## Check and build
